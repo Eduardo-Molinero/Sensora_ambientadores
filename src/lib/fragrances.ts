@@ -82,3 +82,10 @@ export const markFragranceOrdersRead = async (orderIds: string[]): Promise<void>
   const { error } = await supabase.rpc('sensora_mark_fragrance_orders_read', { order_ids: orderIds });
   if (error) throw new Error('No se pudieron marcar las notificaciones como leídas.');
 };
+
+export const deleteFragranceOrder = async (id: string): Promise<void> => {
+  if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
+  const { data, error } = await supabase.from('sensora_fragrance_orders')
+    .delete().eq('id', id).select('id').maybeSingle();
+  if (error || !data) throw new Error('No se pudo eliminar la notificación.');
+};

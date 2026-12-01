@@ -21,6 +21,7 @@ import {
   loadFragranceOrder,
   loadFragranceStock,
   markFragranceOrdersRead,
+  deleteFragranceOrder,
   orderFragrance,
   updateFragranceStock,
   type FragranceOrder,
@@ -233,6 +234,8 @@ export default function App() {
   const [savingFragrance, setSavingFragrance] = useState('');
   const [fragranceOrders, setFragranceOrders] = useState<FragranceOrder[]>([]);
   const [notificationError, setNotificationError] = useState('');
+  const [orderActionBusy, setOrderActionBusy] = useState('');
+  const [orderDeleteConfirm, setOrderDeleteConfirm] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
   const [selectedFragranceOrder, setSelectedFragranceOrder] = useState<FragranceOrder | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(getFragranceOrderIdFromLocation);
@@ -813,13 +816,49 @@ export default function App() {
       const orders = await loadFragranceOrders();
       setFragranceOrders(orders);
       setNotificationError('');
-      const unreadIds = orders.filter((order) => !order.read_at).map((order) => order.id);
-      if (unreadIds.length) {
-        await markFragranceOrdersRead(unreadIds);
-        setFragranceOrders(await loadFragranceOrders());
-      }
     } catch {
       setNotificationError('No se pudieron actualizar las notificaciones.');
+    }
+  };
+
+  const handleMarkOrderRead = async (orderId: string) => {
+    if (orderActionBusy) return;
+    setOrderActionBusy(orderId);
+    setOrderDeleteConfirm('');
+    try {
+      await markFragranceOrdersRead([orderId]);
+      const orders = await loadFragranceOrders();
+      setFragranceOrders(orders);
+      setSelectedFragranceOrder((current) => current ? orders.find((order) => order.id === current.id) ?? current : current);
+      setNotificationError('');
+    } catch {
+      setNotificationError('No se pudo marcar como leído.');
+    } finally {
+      setOrderActionBusy('');
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    if (orderActionBusy) return;
+    if (orderDeleteConfirm !== orderId) {
+      setOrderDeleteConfirm(orderId);
+      return;
+    }
+    setOrderActionBusy(orderId);
+    try {
+      await deleteFragranceOrder(orderId);
+      setFragranceOrders(await loadFragranceOrders());
+      setNotificationError('');
+      if (selectedFragranceOrder?.id === orderId) {
+        setSelectedFragranceOrder(null);
+        setShowNotifications(true);
+        if (screen === 'pedidoAroma') navigateToScreen('comercial');
+      }
+    } catch {
+      setNotificationError('No se pudo eliminar la notificación.');
+    } finally {
+      setOrderDeleteConfirm('');
+      setOrderActionBusy('');
     }
   };
 
@@ -1407,11 +1446,22 @@ export default function App() {
               {notificationError ? <Text style={styles.notificationEmpty}>{notificationError}</Text> : null}
               {!notificationError && fragranceOrders.length === 0 ? <Text style={styles.notificationEmpty}>No hay pedidos de aromas.</Text> : null}
               {fragranceOrders.map((order) => (
-                <Pressable key={order.id} accessibilityRole={Platform.OS === 'web' ? 'link' : 'button'} accessibilityLabel={`Ver pedido de ${order.fragrance_name} de ${order.sensora_clients?.name || 'cliente'}`} style={styles.notificationRow} {...(Platform.OS === 'web' ? { href: `#pedidoAroma/${order.id}`, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } : {})} onPress={Platform.OS === 'web' ? undefined : () => openFragranceOrderDetail(order)}>
-                  <Text style={styles.notificationOrder}>Pedido de {order.fragrance_name}</Text>
-                  <Text style={styles.notificationClient}>{order.sensora_clients?.name || 'Cliente'}</Text>
-                  <Text style={styles.notificationDate}>{new Date(order.created_at).toLocaleString('es-ES')}</Text>
-                </Pressable>
+                <View key={order.id} style={[styles.notificationRow, order.read_at && styles.notificationRowRead]}>
+                  <Pressable accessibilityRole={Platform.OS === 'web' ? 'link' : 'button'} accessibilityLabel={`Ver pedido de ${order.fragrance_name} de ${order.sensora_clients?.name || 'cliente'}`} {...(Platform.OS === 'web' ? { href: `#pedidoAroma/${order.id}`, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } : {})} onPress={Platform.OS === 'web' ? undefined : () => openFragranceOrderDetail(order)}>
+                    <Text style={styles.notificationOrder}>{order.read_at ? '' : '● '}Pedido de {order.fragrance_name}</Text>
+                    <Text style={styles.notificationClient}>{order.sensora_clients?.name || 'Cliente'}</Text>
+                    <Text style={styles.notificationDate}>{new Date(order.created_at).toLocaleString('es-ES')}</Text>
+                  </Pressable>
+                  {order.read_at ? (
+                    <Pressable accessibilityRole="button" disabled={!!orderActionBusy} style={styles.notificationDelete} onPress={() => void handleDeleteOrder(order.id)}>
+                      <Text style={styles.notificationDeleteText}>{orderDeleteConfirm === order.id ? 'Confirmar eliminación' : 'Eliminar'}</Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable accessibilityRole="button" disabled={!!orderActionBusy} style={styles.notificationRead} onPress={() => void handleMarkOrderRead(order.id)}>
+                      <Text style={styles.notificationReadText}>Marcar como leído</Text>
+                    </Pressable>
+                  )}
+                </View>
               ))}
             </ScrollView>
           </View>
@@ -1611,6 +1661,15 @@ export default function App() {
               ) : null}
               <Text style={styles.detailSection}>Ubicación indicada por el cliente</Text>
               <Text style={styles.placementDetail}>{order.placement_details || 'No indicada en este pedido.'}</Text>
+              <View style={styles.buttonRow}>
+                <Pressable accessibilityRole="button" disabled={!!orderActionBusy || !!order.read_at} style={[styles.primaryButton, (!!orderActionBusy || !!order.read_at) && styles.loginButtonDisabled]} onPress={() => void handleMarkOrderRead(order.id)}>
+                  <Text style={styles.primaryButtonText}>{order.read_at ? 'Leído' : 'Marcar como leído'}</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" disabled={!!orderActionBusy} style={styles.notificationDelete} onPress={() => void handleDeleteOrder(order.id)}>
+                  <Text style={styles.notificationDeleteText}>{orderDeleteConfirm === order.id ? 'Confirmar eliminación' : 'Eliminar (reposición completada)'}</Text>
+                </Pressable>
+              </View>
+              {notificationError ? <Text style={styles.loginError}>{notificationError}</Text> : null}
             </View>
           </ScrollView>
           {renderBottomNav()}
@@ -1877,6 +1936,11 @@ const styles = StyleSheet.create({
   notificationList: { paddingHorizontal: 16, paddingBottom: 16 },
   notificationEmpty: { color: colors.muted, fontSize: 13, paddingVertical: 16 },
   notificationRow: { paddingVertical: 14, borderBottomWidth: 1, borderColor: colors.line },
+  notificationRowRead: { opacity: 0.55 },
+  notificationRead: { marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.dark },
+  notificationReadText: { color: colors.gold, fontSize: 11, fontWeight: '700' },
+  notificationDelete: { marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: colors.red, backgroundColor: 'rgba(215, 93, 93, 0.08)' },
+  notificationDeleteText: { color: colors.red, fontSize: 11, fontWeight: '700' },
   notificationOrder: { color: colors.dark, fontSize: 14, fontWeight: '700' },
   notificationClient: { color: colors.dark, fontSize: 13, marginTop: 4 },
   notificationDate: { color: colors.muted, fontSize: 11, marginTop: 4 },
