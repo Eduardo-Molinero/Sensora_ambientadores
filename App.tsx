@@ -12,7 +12,7 @@ import {
   useWindowDimensions,
   type ScrollViewInstance,
 } from 'react-native';
-import { restoreUserRole, signInForRole, signOutUser } from './src/lib/auth';
+import { changeOwnPassword, restoreUserRole, signInForRole, signOutUser } from './src/lib/auth';
 import ClientAccountsSettings from './src/components/ClientAccountsSettings';
 import { isSupabaseConfigured, supabase } from './src/lib/supabase';
 import {
@@ -219,6 +219,13 @@ export default function App() {
   const clientRequestBusy = useRef(false);
   const [nextDemoRequestId, setNextDemoRequestId] = useState(3);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showAccountSecurity, setShowAccountSecurity] = useState(false);
+  const [currentAccountPassword, setCurrentAccountPassword] = useState('');
+  const [newAccountPassword, setNewAccountPassword] = useState('');
+  const [confirmAccountPassword, setConfirmAccountPassword] = useState('');
+  const [savingAccountPassword, setSavingAccountPassword] = useState(false);
+  const [accountPasswordError, setAccountPasswordError] = useState('');
+  const [accountPasswordNotice, setAccountPasswordNotice] = useState('');
   const [fragranceStock, setFragranceStock] = useState<FragranceStock[]>([]);
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [fragranceMessage, setFragranceMessage] = useState('');
@@ -244,7 +251,7 @@ export default function App() {
     ]
     : currentRole === 'comercial'
       ? [{ label: 'Clientes', icon: '👥' }, { label: 'Instalaciones', icon: '📍' }, { label: 'Salir', icon: '🚪' }]
-      : [{ label: 'Instalaciones', icon: '📍' }, { label: 'Solicitudes', icon: '📨' }, { label: 'Aromas', icon: '🌿' }, { label: 'Salir', icon: '🚪' }];
+      : [{ label: 'Instalaciones', icon: '📍' }, { label: 'Solicitudes', icon: '📨' }, { label: 'Aromas', icon: '🌿' }, { label: 'Cuenta', icon: '👤' }, { label: 'Salir', icon: '🚪' }];
   const roleLabel = currentRole.toUpperCase();
 
   const filters = ['Todas', 'Pendiente', 'Aprobada', 'Rechazada', 'Completada'];
@@ -388,6 +395,13 @@ export default function App() {
       return;
     }
 
+    if (currentRole === 'cliente' && item === 'Cuenta') {
+      setAccountPasswordError('');
+      setAccountPasswordNotice('');
+      setShowAccountSecurity(true);
+      return;
+    }
+
     setActiveTab(item);
 
     if (currentRole !== 'administrador') {
@@ -459,6 +473,7 @@ export default function App() {
 
   const handleLogout = async () => {
     setShowMoreMenu(false);
+    setShowAccountSecurity(false);
     setShowNotifications(false);
     setSelectedFragranceOrder(null);
     setRequestedFragrance(null);
@@ -474,6 +489,44 @@ export default function App() {
       setCurrentRole('administrador');
       setActiveTab('Panel');
       navigateToScreen('landing', 'administrador');
+    }
+  };
+
+  const closeAccountSecurity = () => {
+    if (savingAccountPassword) return;
+    setShowAccountSecurity(false);
+    setCurrentAccountPassword('');
+    setNewAccountPassword('');
+    setConfirmAccountPassword('');
+    setAccountPasswordError('');
+    setAccountPasswordNotice('');
+    setActiveTab('Instalaciones');
+  };
+
+  const handleChangeAccountPassword = async () => {
+    if (savingAccountPassword) return;
+    if (newAccountPassword.length < 12 || newAccountPassword.length > 72) {
+      setAccountPasswordError('La nueva contraseña debe tener entre 12 y 72 caracteres.');
+      return;
+    }
+    if (newAccountPassword !== confirmAccountPassword) {
+      setAccountPasswordError('Las contraseñas nuevas no coinciden.');
+      return;
+    }
+
+    setSavingAccountPassword(true);
+    setAccountPasswordError('');
+    setAccountPasswordNotice('');
+    try {
+      await changeOwnPassword(currentAccountPassword, newAccountPassword);
+      setCurrentAccountPassword('');
+      setNewAccountPassword('');
+      setConfirmAccountPassword('');
+      setAccountPasswordNotice('Contraseña actualizada. Usa la nueva la próxima vez que inicies sesión.');
+    } catch (error) {
+      setAccountPasswordError(error instanceof Error ? error.message : 'No se pudo actualizar la contraseña.');
+    } finally {
+      setSavingAccountPassword(false);
     }
   };
 
@@ -1653,6 +1706,30 @@ export default function App() {
           </View>
         </View>
       ) : null}
+      {currentRole === 'cliente' && showAccountSecurity ? (
+        <View style={styles.moreOverlay}>
+          <View style={styles.accountSecurityCard}>
+            <View style={styles.notificationHeader}>
+              <Text style={styles.accountSecurityTitle}>Cambiar contraseña</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Cerrar cambio de contraseña" disabled={savingAccountPassword} onPress={closeAccountSecurity} style={styles.notificationClose}>
+                <Text style={styles.notificationCloseText}>×</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.accountSecurityHelp}>Confirma tu contraseña actual y elige una nueva de 12 a 72 caracteres.</Text>
+            <TextInput accessibilityLabel="Contraseña actual" style={styles.formInput} value={currentAccountPassword} onChangeText={setCurrentAccountPassword} placeholder="Contraseña actual" placeholderTextColor={colors.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="current-password" maxLength={72} editable={!savingAccountPassword} />
+            <TextInput accessibilityLabel="Nueva contraseña" style={styles.formInput} value={newAccountPassword} onChangeText={setNewAccountPassword} placeholder="Nueva contraseña" placeholderTextColor={colors.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" maxLength={72} editable={!savingAccountPassword} />
+            <TextInput accessibilityLabel="Confirmar nueva contraseña" style={styles.formInput} value={confirmAccountPassword} onChangeText={setConfirmAccountPassword} placeholder="Confirmar nueva contraseña" placeholderTextColor={colors.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" maxLength={72} editable={!savingAccountPassword} onSubmitEditing={() => void handleChangeAccountPassword()} />
+            {accountPasswordError ? <Text accessibilityRole="alert" style={styles.loginError}>{accountPasswordError}</Text> : null}
+            {accountPasswordNotice ? <Text style={styles.accountPasswordNotice}>{accountPasswordNotice}</Text> : null}
+            <View style={styles.buttonRow}>
+              <Pressable disabled={savingAccountPassword} style={styles.secondaryButton} onPress={closeAccountSecurity}><Text style={styles.secondaryButtonText}>Cerrar</Text></Pressable>
+              <Pressable disabled={savingAccountPassword || !currentAccountPassword || !newAccountPassword || !confirmAccountPassword} style={[styles.primaryButton, (savingAccountPassword || !currentAccountPassword || !newAccountPassword || !confirmAccountPassword) && styles.loginButtonDisabled]} onPress={() => void handleChangeAccountPassword()}>
+                <Text style={styles.primaryButtonText}>{savingAccountPassword ? 'Guardando…' : 'Actualizar'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -1823,6 +1900,10 @@ const styles = StyleSheet.create({
   emptyInstallations: { color: colors.muted, fontSize: 13, paddingVertical: 10 },
   addInstallationButton: { marginTop: 14 },
   formInput: { minHeight: 46, color: colors.dark, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 10, paddingHorizontal: 12, marginTop: 10, fontSize: 14 },
+  accountSecurityCard: { width: '100%', maxWidth: 460, backgroundColor: colors.cream, borderRadius: 14, padding: 20, borderWidth: 1, borderColor: colors.line },
+  accountSecurityTitle: { flex: 1, color: colors.dark, fontSize: 20, fontWeight: '700', fontFamily: 'Georgia' },
+  accountSecurityHelp: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 4, marginBottom: 8 },
+  accountPasswordNotice: { color: '#35674a', fontSize: 13, marginTop: 12, lineHeight: 18 },
   installationNumberRow: { flexDirection: 'row', gap: 10 },
   installationNumberInput: { flex: 1 },
   formLabel: { color: colors.dark, fontSize: 12, fontWeight: '700', marginTop: 14, marginBottom: 8 },

@@ -58,6 +58,22 @@ export const restoreUserRole = async (): Promise<UserRole | null> => {
   }
 };
 
+export const changeOwnPassword = async (currentPassword: string, newPassword: string) => {
+  if (!supabase) throw new Error('La conexión con Supabase todavía no está configurada.');
+
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user?.email) throw new Error('Inicia sesión de nuevo para cambiar tu contraseña.');
+
+  const { error: verificationError } = await supabase.auth.signInWithPassword({
+    email: data.user.email,
+    password: currentPassword,
+  });
+  if (verificationError) throw new Error('La contraseña actual no es correcta.');
+
+  const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
+  if (updateError) throw new Error('No se pudo actualizar la contraseña. Inténtalo de nuevo.');
+};
+
 export const signOutUser = async () => {
   if (!supabase) return;
   const { error } = await supabase.auth.signOut({ scope: 'local' });
