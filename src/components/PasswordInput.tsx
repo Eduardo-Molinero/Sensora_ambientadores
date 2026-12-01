@@ -15,14 +15,14 @@ export default function PasswordInput({ style, editable, ...props }: Omit<TextIn
         onPress={() => setVisible((current) => !current)}
         style={styles.toggle}
       >
-        <Text style={styles.icon}>{visible ? '🙈' : '👁️'}</Text>
+        <Text style={[styles.label, { color: inputStyle.color ?? '#0b0d0b' }]}>{visible ? 'Ocultar' : 'Ver'}</Text>
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  input: { paddingRight: 48 },
-  toggle: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 44, alignItems: 'center', justifyContent: 'center' },
-  icon: { fontSize: 18 },
+  input: { paddingRight: 76 },
+  toggle: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 72, alignItems: 'center', justifyContent: 'center' },
+  label: { fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },
 });
