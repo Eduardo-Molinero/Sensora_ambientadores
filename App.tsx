@@ -32,6 +32,14 @@ import {
   type InstallationClient,
   type InstallationRecord,
 } from './src/lib/installations';
+import {
+  createClientRequest,
+  deleteClientRequest,
+  loadClientRequests,
+  updateClientRequestStatus,
+  type ClientRequestRecord,
+  type ClientRequestStatus,
+} from './src/lib/clientRequests';
 
 const roleOptions = [
   { key: 'administrador', label: 'Administrador', subtitle: 'Acceso completo a la empresa', icon: '👑' },
@@ -201,8 +209,14 @@ export default function App() {
   const [installationScent, setInstallationScent] = useState(fragranceSamples[0].name);
   const [installationFormError, setInstallationFormError] = useState('');
   const [savingInstallation, setSavingInstallation] = useState(false);
-  const [clientRequestDraft, setClientRequestDraft] = useState<{ installation: string; example: string } | null>(null);
-  const [clientRequestList, setClientRequestList] = useState(clientRequests);
+  const [clientRequestDraft, setClientRequestDraft] = useState<{ installationId: string; installation: string; details: string } | null>(null);
+  const [clientRequestList, setClientRequestList] = useState<ClientRequestRecord[]>([]);
+  const [demoClientRequestList, setDemoClientRequestList] = useState(clientRequests);
+  const [loadingClientRequests, setLoadingClientRequests] = useState(false);
+  const [savingClientRequest, setSavingClientRequest] = useState(false);
+  const [clientRequestError, setClientRequestError] = useState('');
+  const [assignedClientRequests, setAssignedClientRequests] = useState<ClientRequestRecord[]>([]);
+  const clientRequestBusy = useRef(false);
   const [nextDemoRequestId, setNextDemoRequestId] = useState(3);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [fragranceStock, setFragranceStock] = useState<FragranceStock[]>([]);
@@ -548,6 +562,93 @@ export default function App() {
       isMounted = false;
     };
   }, [isAuthenticated, currentRole]);
+
+  useEffect(() => {
+    if (!isAuthenticated || (currentRole !== 'cliente' && currentRole !== 'comercial')) {
+      setClientRequestList([]);
+      setAssignedClientRequests([]);
+      return;
+    }
+    let active = true;
+    setLoadingClientRequests(true);
+    setClientRequestError('');
+    void loadClientRequests().then((requests) => {
+      if (!active) return;
+      if (currentRole === 'cliente') setClientRequestList(requests);
+      else setAssignedClientRequests(requests);
+    }).catch((error) => {
+      if (active) setClientRequestError(error instanceof Error ? error.message : 'No se pudieron cargar las solicitudes.');
+    }).finally(() => {
+      if (active) setLoadingClientRequests(false);
+    });
+    return () => { active = false; };
+  }, [isAuthenticated, currentRole]);
+
+  const refreshClientRequests = async () => {
+    const requests = await loadClientRequests();
+    if (currentRole === 'cliente') setClientRequestList(requests);
+    if (currentRole === 'comercial') setAssignedClientRequests(requests);
+  };
+
+  const handleClientRequestSubmit = async () => {
+    if (!clientRequestDraft || clientRequestBusy.current || !clientRequestDraft.details.trim()) return;
+    clientRequestBusy.current = true;
+    setSavingClientRequest(true);
+    setClientRequestError('');
+    try {
+      if (isSupabaseConfigured && isAuthenticated) {
+        await createClientRequest(clientRequestDraft.installationId, clientRequestDraft.details);
+        await refreshClientRequests();
+      } else {
+        setDemoClientRequestList((current) => [{
+          id: `client-request-${nextDemoRequestId}`,
+          title: 'Cambio a reponedor',
+          subtitle: clientRequestDraft.installation,
+          date: 'Solicitado • hoy',
+          status: 'PENDIENTE',
+        }, ...current]);
+        setNextDemoRequestId((current) => current + 1);
+      }
+      setActiveTab('Solicitudes');
+      setDemoNotice(`Solicitud enviada correctamente para ${clientRequestDraft.installation}.`);
+      setClientRequestDraft(null);
+    } catch (error) {
+      setClientRequestError(error instanceof Error ? error.message : 'No se pudo enviar la solicitud.');
+    } finally {
+      clientRequestBusy.current = false;
+      setSavingClientRequest(false);
+    }
+  };
+
+  const handleClientRequestDelete = async (requestId: string, title: string) => {
+    if (clientRequestBusy.current) return;
+    clientRequestBusy.current = true;
+    setSavingClientRequest(true);
+    setClientRequestError('');
+    try {
+      if (isSupabaseConfigured && isAuthenticated) {
+        await deleteClientRequest(requestId);
+        await refreshClientRequests();
+      } else {
+        setDemoClientRequestList((current) => current.filter((request) => request.id !== requestId));
+      }
+      setDemoNotice(`Solicitud eliminada: ${title}.`);
+    } catch (error) {
+      setClientRequestError(error instanceof Error ? error.message : 'No se pudo eliminar la solicitud.');
+    } finally {
+      clientRequestBusy.current = false;
+      setSavingClientRequest(false);
+    }
+  };
+
+  const handleAssignedRequestStatus = async (requestId: string, status: ClientRequestStatus) => {
+    try {
+      await updateClientRequestStatus(requestId, status);
+      await refreshClientRequests();
+    } catch (error) {
+      setDemoNotice(error instanceof Error ? error.message : 'No se pudo actualizar la solicitud.');
+    }
+  };
 
   useEffect(() => {
     if (screen !== 'pedidoAroma' || currentRole !== 'comercial' || !isAuthenticated || !detailOrderId) return;
@@ -1201,6 +1302,40 @@ export default function App() {
                 ) : null}
               </View>
             ) : null}
+
+            {currentRole === 'comercial' ? (
+              <View style={styles.commercialRequests}>
+                <Text style={styles.sectionTitle}>Solicitudes de clientes</Text>
+                {loadingClientRequests ? <Text style={styles.emptyInstallations}>Cargando solicitudes…</Text> : null}
+                {clientRequestError ? <Text style={styles.loginError}>{clientRequestError}</Text> : null}
+                {!loadingClientRequests && !clientRequestError && assignedClientRequests.length === 0 ? <Text style={styles.emptyInstallations}>No hay solicitudes de tus clientes.</Text> : null}
+                {assignedClientRequests.map((request) => (
+                  <View key={request.id} style={styles.detailCard}>
+                    <View style={styles.cardHeader}>
+                      <Text style={styles.cardClient}>{request.sensora_clients?.company_name || request.sensora_clients?.name || 'Cliente'}</Text>
+                      <View style={styles.statusPill}><Text style={styles.statusText}>{request.status}</Text></View>
+                    </View>
+                    <Text style={styles.cardTitle}>{request.request_type}</Text>
+                    <Text style={styles.cardDetail}>{request.sensora_installations?.location_name || 'Instalación eliminada'} · {new Date(request.created_at).toLocaleString('es-ES')}</Text>
+                    <Text style={styles.cardNote}>{request.details}</Text>
+                    {request.status === 'PENDIENTE' ? (
+                      <View style={styles.buttonRow}>
+                        <Pressable style={styles.secondaryButton} onPress={() => void handleAssignedRequestStatus(request.id, 'RECHAZADA')}>
+                          <Text style={styles.secondaryButtonText}>Rechazar</Text>
+                        </Pressable>
+                        <Pressable style={styles.primaryButton} onPress={() => void handleAssignedRequestStatus(request.id, 'APROBADA')}>
+                          <Text style={styles.primaryButtonText}>Aprobar</Text>
+                        </Pressable>
+                      </View>
+                    ) : request.status === 'APROBADA' ? (
+                      <Pressable style={styles.fullButton} onPress={() => void handleAssignedRequestStatus(request.id, 'COMPLETADA')}>
+                        <Text style={styles.fullButtonText}>Marcar como completada</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            ) : null}
           </View>
         </ScrollView>
 
@@ -1230,7 +1365,29 @@ export default function App() {
     </SafeAreaView>
   );
 
-  const renderClient = () => (
+  const renderClient = () => {
+    const clientInstallationsForView = isSupabaseConfigured && isAuthenticated
+      ? savedInstallations.map((installation) => ({
+        id: installation.id,
+        name: [installation.location_name, installation.room_number ? `Hab. ${installation.room_number}` : ''].filter(Boolean).join(' • '),
+        type: installation.product_name,
+        scent: [installation.floor_number ? `Planta ${installation.floor_number}` : '', installation.scent].filter(Boolean).join(' • '),
+        status: installation.status,
+      }))
+      : clientInstallations.map((installation, index) => ({ id: `demo-${index}`, ...installation, scent: installation.scent }));
+    const requestsForView = isSupabaseConfigured && isAuthenticated
+      ? clientRequestList.map((request) => ({
+        id: request.id,
+        title: request.request_type,
+        subtitle: request.sensora_installations?.location_name ?? 'Instalación eliminada',
+        date: `Solicitado • ${new Date(request.created_at).toLocaleString('es-ES')}`,
+        status: request.status,
+        details: request.details,
+        canDelete: request.status === 'PENDIENTE',
+      }))
+      : demoClientRequestList.map((request) => ({ ...request, details: '', canDelete: true }));
+
+    return (
     <SafeAreaView style={styles.safeAreaContent}>
       <View style={styles.screenWrap}>
         <ScrollView ref={contentScrollRef} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -1246,19 +1403,12 @@ export default function App() {
             <Text style={styles.mainTitle}>Tus instalaciones</Text>
 
             {demoNotice ? <View style={styles.noticeBanner}><Text style={styles.noticeText}>{demoNotice}</Text></View> : null}
+            {clientRequestError ? <Text accessibilityRole="alert" style={styles.loginError}>{clientRequestError}</Text> : null}
 
             {currentRole === 'administrador' || activeTab === 'Instalaciones' ? (
               <View style={styles.requestList}>
-                {(isSupabaseConfigured && isAuthenticated
-                  ? savedInstallations.map((installation) => ({
-                    name: [installation.location_name, installation.room_number ? `Hab. ${installation.room_number}` : ''].filter(Boolean).join(' • '),
-                    type: installation.product_name,
-                    scent: [installation.floor_number ? `Planta ${installation.floor_number}` : '', installation.scent].filter(Boolean).join(' • '),
-                    status: installation.status,
-                  }))
-                  : clientInstallations
-                ).map((installation) => (
-                  <View key={installation.name} style={styles.detailCard}>
+                {clientInstallationsForView.map((installation) => (
+                  <View key={installation.id} style={styles.detailCard}>
                     <View style={styles.cardHeader}>
                       <Text style={styles.cardClient}>{installation.type}</Text>
                       <View style={styles.statusPill}>
@@ -1269,11 +1419,13 @@ export default function App() {
                     <Text style={styles.cardDetail}>{installation.scent}</Text>
                     <Pressable style={styles.fullButton} onPress={() => {
                       setClientRequestDraft({
+                        installationId: installation.id,
                         installation: installation.name,
-                        example: `Cambio de reponedor solicitado para ${installation.name}. Se propone aroma ${installation.scent.toLowerCase()} y revisión en 48 horas.`,
+                        details: `Cambio de reponedor solicitado para ${installation.name}. Se propone aroma ${installation.scent.toLowerCase()} y revisión en 48 horas.`,
                       });
                       setActiveTab('Instalaciones');
-                      setDemoNotice(`Solicitud de cambio a reponedor creada para ${installation.name}.`);
+                      setDemoNotice('');
+                      setClientRequestError('');
                     }}>
                       <Text style={styles.fullButtonText}>Solicitar cambio a reponedor</Text>
                     </Pressable>
@@ -1287,30 +1439,27 @@ export default function App() {
               </View>
             ) : null}
 
-            {clientRequestDraft && (currentRole === 'administrador' || activeTab === 'Instalaciones') ? (
+            {clientRequestDraft && currentRole === 'cliente' && activeTab === 'Instalaciones' ? (
               <View style={styles.infoCard}>
                 <View style={styles.cardHeader}>
-                  <Text style={styles.cardClient}>SOLICITUD DE EJEMPLO</Text>
-                  <Pressable onPress={() => setClientRequestDraft(null)}>
+                  <Text style={styles.cardClient}>NUEVA SOLICITUD</Text>
+                  <Pressable disabled={savingClientRequest} onPress={() => setClientRequestDraft(null)}>
                     <Text style={styles.closeLink}>Cerrar</Text>
                   </Pressable>
                 </View>
                 <Text style={styles.cardTitle}>{clientRequestDraft.installation}</Text>
-                <Text style={styles.cardDetail}>{clientRequestDraft.example}</Text>
-                <Pressable style={styles.primaryButton} onPress={() => {
-                  setClientRequestList((current) => [{
-                    id: `client-request-${nextDemoRequestId}`,
-                    title: 'Cambio a reponedor',
-                    subtitle: clientRequestDraft.installation,
-                    date: 'Solicitado • hoy',
-                    status: 'PENDIENTE',
-                  }, ...current]);
-                  setNextDemoRequestId((current) => current + 1);
-                  if (currentRole === 'cliente') setActiveTab('Solicitudes');
-                  setDemoNotice(`Solicitud enviada correctamente para ${clientRequestDraft.installation}.`);
-                  setClientRequestDraft(null);
-                }}>
-                  <Text style={styles.primaryButtonText}>Enviar ejemplo</Text>
+                <TextInput
+                  accessibilityLabel="Descripción de la solicitud"
+                  style={[styles.formInput, styles.requestDetailsInput]}
+                  value={clientRequestDraft.details}
+                  onChangeText={(details) => setClientRequestDraft((current) => current ? { ...current, details } : null)}
+                  placeholder="Describe lo que necesitas"
+                  placeholderTextColor={colors.muted}
+                  multiline
+                  maxLength={1000}
+                />
+                <Pressable disabled={savingClientRequest || !clientRequestDraft.details.trim()} style={[styles.primaryButton, (savingClientRequest || !clientRequestDraft.details.trim()) && styles.loginButtonDisabled]} onPress={() => void handleClientRequestSubmit()}>
+                  <Text style={styles.primaryButtonText}>{savingClientRequest ? 'Enviando…' : 'Enviar solicitud'}</Text>
                 </Pressable>
               </View>
             ) : null}
@@ -1320,7 +1469,9 @@ export default function App() {
                 <Text style={styles.sectionTitle}>Solicitudes</Text>
 
                 <View style={styles.requestList}>
-                  {clientRequestList.map((request) => (
+                  {loadingClientRequests && isSupabaseConfigured && isAuthenticated ? <Text style={styles.emptyInstallations}>Cargando solicitudes…</Text> : null}
+                  {!loadingClientRequests && requestsForView.length === 0 ? <Text style={styles.emptyInstallations}>Todavía no tienes solicitudes.</Text> : null}
+                  {requestsForView.map((request) => (
                     <View key={request.id} style={styles.detailCard}>
                       <View style={styles.cardHeader}>
                         <Text style={styles.cardClient}>{request.date}</Text>
@@ -1330,12 +1481,12 @@ export default function App() {
                       </View>
                       <Text style={styles.cardTitle}>{request.title}</Text>
                       <Text style={styles.cardDetail}>{request.subtitle}</Text>
-                      <Pressable style={styles.deleteButton} onPress={() => {
-                        setClientRequestList((current) => current.filter((item) => item.id !== request.id));
-                        setDemoNotice(`Solicitud eliminada: ${request.title}.`);
-                      }}>
-                        <Text style={styles.deleteButtonText}>Eliminar</Text>
-                      </Pressable>
+                      {request.details ? <Text style={styles.cardNote}>{request.details}</Text> : null}
+                      {request.canDelete ? (
+                        <Pressable disabled={savingClientRequest} style={styles.deleteButton} onPress={() => void handleClientRequestDelete(request.id, request.title)}>
+                          <Text style={styles.deleteButtonText}>{savingClientRequest ? 'Procesando…' : 'Eliminar'}</Text>
+                        </Pressable>
+                      ) : null}
                     </View>
                   ))}
                 </View>
@@ -1348,6 +1499,7 @@ export default function App() {
       </View>
     </SafeAreaView>
   );
+  };
 
   const renderFragranceOrderDetail = (order: FragranceOrder) => {
     const client = order.sensora_clients;
@@ -1594,6 +1746,7 @@ const styles = StyleSheet.create({
   cardTitle: { color: colors.dark, fontSize: 20, fontWeight: '700', marginBottom: 4 },
   cardDetail: { color: colors.muted, fontSize: 13, marginBottom: 8 },
   cardNote: { color: colors.dark, fontSize: 14, fontStyle: 'italic', marginBottom: 18 },
+  commercialRequests: { marginTop: 24, gap: 12 },
   buttonRow: { flexDirection: 'row', gap: 12 },
   secondaryButton: { flex: 1, backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.red, borderRadius: 999, paddingVertical: 12, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
   secondaryButtonText: { color: colors.red, fontSize: 14, fontWeight: '700' },
@@ -1601,6 +1754,7 @@ const styles = StyleSheet.create({
   primaryButtonText: { color: colors.dark, fontSize: 14, fontWeight: '700' },
   fullButton: { backgroundColor: colors.cardSoft, borderRadius: 999, borderWidth: 1, borderColor: colors.line, paddingVertical: 12, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
   fullButtonText: { color: colors.dark, fontWeight: '700', fontSize: 14 },
+  requestDetailsInput: { minHeight: 92, textAlignVertical: 'top', marginBottom: 12 },
   loginCard: { width: '100%', maxWidth: 460, marginTop: 28, padding: 22, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(216,182,109,0.55)', backgroundColor: 'rgba(255,255,255,0.035)' },
   loginHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
   loginCopy: { flex: 1 },

@@ -41,7 +41,19 @@ export default function ClientAccountsSettings({ onBack }: { onBack: () => void 
     }
   };
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    let active = true;
+    void Promise.all([loadClientAccounts(), loadCommercialAccounts()]).then(([clients, salespeople]) => {
+      if (!active) return;
+      setAccounts(clients);
+      setCommercials(salespeople);
+    }).catch((loadError) => {
+      if (active) setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar los clientes.');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
 
   const openForm = (account?: ClientAccount, createAccess = false) => {
     setError('');

@@ -51,3 +51,9 @@ Ejecuta `supabase/migrations/20261125_007_admin_client_accounts.sql` y despliega
 En **Administrador > Más > Configuración** se pueden crear accesos para clientes nuevos o existentes, editar sus datos y eliminar el acceso. Eliminar un acceso conserva la ficha, instalaciones y pedidos del cliente. El teléfono es de contacto, no habilita el acceso por SMS. Los correos se confirman al crear o cambiar el acceso y las contraseñas no se envían automáticamente: el administrador debe verificar el correo y facilitar la contraseña por un canal seguro.
 
 Las cuentas de prueba no son adecuadas para producción. Cambia las contraseñas débiles, especialmente la del administrador. La aplicación todavía no incluye un desafío MFA, por lo que hay que implementarlo antes de exigir MFA para el acceso administrativo.
+
+## Solicitudes por cliente
+
+Ejecuta `supabase/migrations/20261201_008_sensora_client_requests.sql` después de las migraciones anteriores. La tabla `sensora_client_requests` guarda cada solicitud con el ID del cliente, la instalación y el usuario comercial asignado. El cliente crea solicitudes mediante la función `sensora_create_client_request`, que obtiene el cliente desde la sesión autenticada y verifica que la instalación le pertenezca; el navegador no puede elegir otro `client_id` ni comercial.
+
+RLS limita la lectura a administradores, al comercial asignado y al propio cliente. El comercial solo puede cambiar el estado, y el cliente puede eliminar únicamente solicitudes propias que sigan pendientes. El panel del cliente carga sus instalaciones y solicitudes desde Supabase; el panel comercial muestra las solicitudes asignadas. Las cuentas nuevas siguen creándose desde **Administrador > Más > Configuración** mediante la función segura `manage-client-users`: Supabase Auth crea el usuario y el perfil/ficha de cliente conserva sus relaciones en la base de datos. No se deben insertar contraseñas ni usuarios de Auth directamente desde el navegador.
