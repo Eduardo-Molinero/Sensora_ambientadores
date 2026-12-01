@@ -252,7 +252,8 @@ export default function App() {
     : currentRole === 'comercial'
       ? [{ label: 'Clientes', icon: '👥' }, { label: 'Instalaciones', icon: '📍' }, { label: 'Salir', icon: '🚪' }]
       : [{ label: 'Instalaciones', icon: '📍' }, { label: 'Solicitudes', icon: '📨' }, { label: 'Aromas', icon: '🌿' }, { label: 'Cuenta', icon: '👤' }, { label: 'Salir', icon: '🚪' }];
-  const roleLabel = currentRole.toUpperCase();
+  const signedInClientName = currentRole === 'cliente' && isAuthenticated ? installationClients[0]?.name : '';
+  const roleLabel = (signedInClientName || currentRole).toUpperCase();
 
   const filters = ['Todas', 'Pendiente', 'Aprobada', 'Rechazada', 'Completada'];
 
@@ -476,6 +477,7 @@ export default function App() {
     setShowAccountSecurity(false);
     setShowNotifications(false);
     setSelectedFragranceOrder(null);
+    setInstallationClients([]);
     setRequestedFragrance(null);
     setFragranceOrders([]);
     setFragranceStock([]);
@@ -1781,7 +1783,7 @@ const styles = StyleSheet.create({
   layoutPanelDesktop: { maxWidth: 1100 },
   topHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   brandSmall: { color: colors.dark, fontSize: 20, letterSpacing: 2, fontWeight: '700', fontFamily: 'Georgia' },
-  roleBadge: { backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: colors.line },
+  roleBadge: { maxWidth: '65%', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: colors.line },
   roleBadgeText: { color: colors.dark, fontSize: 10, letterSpacing: 1.5, fontWeight: '700' },
   dateText: { color: colors.muted, fontSize: 12, letterSpacing: 1.5, textTransform: 'uppercase', marginTop: 2, marginBottom: 4 },
   mainTitle: { color: colors.dark, fontSize: 40, lineHeight: 46, fontWeight: '700', fontFamily: 'Georgia', marginBottom: 18 },
