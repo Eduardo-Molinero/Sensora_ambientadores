@@ -8,6 +8,7 @@ import {
   type ClientAccountInput,
   type CommercialAccount,
 } from '../lib/clientAccounts';
+import PasswordInput from './PasswordInput';
 
 const emptyForm = (): ClientAccountInput => ({
   name: '', companyName: '', contactName: '', email: '', phone: '', city: '', commercialId: '', password: '',
@@ -183,10 +184,10 @@ export default function ClientAccountsSettings({ onBack }: { onBack: () => void 
             {mode === 'create' || hasAccount ? (
               <>
                 <Text style={styles.label}>{mode === 'create' ? 'Contraseña *' : 'Nueva contraseña (opcional)'}</Text>
-                <TextInput accessibilityLabel="Contraseña del cliente" style={styles.input} value={form.password} onChangeText={(value) => setField('password', value)} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={72} editable={!busy} />
+                <PasswordInput accessibilityLabel="Contraseña del cliente" style={styles.input} value={form.password} onChangeText={(value) => setField('password', value)} autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={72} editable={!busy} />
                 <Text style={styles.hint}>Entre 12 y 72 caracteres.</Text>
                 <Text style={styles.label}>Confirmar contraseña</Text>
-                <TextInput accessibilityLabel="Confirmar contraseña del cliente" style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={72} editable={!busy} />
+                <PasswordInput accessibilityLabel="Confirmar contraseña del cliente" style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={72} editable={!busy} />
               </>
             ) : null}
             {error ? <Text accessibilityRole="alert" style={[styles.error, styles.formError]}>{error}</Text> : null}

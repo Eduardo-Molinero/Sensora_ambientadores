@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { changeOwnPassword, restoreUserRole, signInForRole, signOutUser } from './src/lib/auth';
 import ClientAccountsSettings from './src/components/ClientAccountsSettings';
+import PasswordInput from './src/components/PasswordInput';
 import { isSupabaseConfigured, supabase } from './src/lib/supabase';
 import {
   loadFragranceOrders,
@@ -936,13 +937,12 @@ export default function App() {
             autoComplete="username"
             textContentType="username"
           />
-          <TextInput
+          <PasswordInput
             style={styles.loginInput}
             value={loginPassword}
             onChangeText={setLoginPassword}
             placeholder="Contraseña"
             placeholderTextColor={colors.muted}
-            secureTextEntry
             autoCapitalize="none"
             autoComplete="password"
             textContentType="password"
@@ -1718,9 +1718,9 @@ export default function App() {
               </Pressable>
             </View>
             <Text style={styles.accountSecurityHelp}>Confirma tu contraseña actual y elige una nueva de 12 a 72 caracteres.</Text>
-            <TextInput accessibilityLabel="Contraseña actual" style={styles.formInput} value={currentAccountPassword} onChangeText={setCurrentAccountPassword} placeholder="Contraseña actual" placeholderTextColor={colors.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="current-password" maxLength={72} editable={!savingAccountPassword} />
-            <TextInput accessibilityLabel="Nueva contraseña" style={styles.formInput} value={newAccountPassword} onChangeText={setNewAccountPassword} placeholder="Nueva contraseña" placeholderTextColor={colors.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" maxLength={72} editable={!savingAccountPassword} />
-            <TextInput accessibilityLabel="Confirmar nueva contraseña" style={styles.formInput} value={confirmAccountPassword} onChangeText={setConfirmAccountPassword} placeholder="Confirmar nueva contraseña" placeholderTextColor={colors.muted} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password" maxLength={72} editable={!savingAccountPassword} onSubmitEditing={() => void handleChangeAccountPassword()} />
+            <PasswordInput accessibilityLabel="Contraseña actual" style={styles.formInput} value={currentAccountPassword} onChangeText={setCurrentAccountPassword} placeholder="Contraseña actual" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} autoComplete="current-password" maxLength={72} editable={!savingAccountPassword} />
+            <PasswordInput accessibilityLabel="Nueva contraseña" style={styles.formInput} value={newAccountPassword} onChangeText={setNewAccountPassword} placeholder="Nueva contraseña" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" maxLength={72} editable={!savingAccountPassword} />
+            <PasswordInput accessibilityLabel="Confirmar nueva contraseña" style={styles.formInput} value={confirmAccountPassword} onChangeText={setConfirmAccountPassword} placeholder="Confirmar nueva contraseña" placeholderTextColor={colors.muted} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" maxLength={72} editable={!savingAccountPassword} onSubmitEditing={() => void handleChangeAccountPassword()} />
             {accountPasswordError ? <Text accessibilityRole="alert" style={styles.loginError}>{accountPasswordError}</Text> : null}
             {accountPasswordNotice ? <Text style={styles.accountPasswordNotice}>{accountPasswordNotice}</Text> : null}
             <View style={styles.buttonRow}>
