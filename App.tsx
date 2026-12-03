@@ -206,6 +206,7 @@ export default function App() {
   const [selectedCommercialClient, setSelectedCommercialClient] = useState<string | null>(null);
   const [selectedCommercialClientId, setSelectedCommercialClientId] = useState('');
   const [clientSearchTerm, setClientSearchTerm] = useState('');
+  const [clientCategoryFilter, setClientCategoryFilter] = useState('Todos');
   const [clientPage, setClientPage] = useState(0);
   const [installationClients, setInstallationClients] = useState<InstallationClient[]>([]);
   const [commercialAccounts, setCommercialAccounts] = useState<CommercialAccount[]>([]);
@@ -302,13 +303,15 @@ export default function App() {
     ? installationClients.map((client) => ({
       id: client.id,
       name: client.name,
-      area: client.company_name || client.city || 'Cliente',
+      area: client.name.toLowerCase().includes('hotel') ? 'Hoteles' : client.company_name || client.city || 'Sin sector',
       installs: savedInstallations.filter((installation) => installation.client_id === client.id).length,
       nextVisit: null as string | null,
     }))
     : commercialClients.map((client) => ({ ...client, id: '', nextVisit: client.nextVisit as string | null }));
+  const clientCategoryOptions = ['Todos', ...Array.from(new Set(commercialClientCards.map((client) => client.area))).sort((a, b) => a.localeCompare(b, 'es'))];
   const matchingCommercialClients = commercialClientCards.filter((client) =>
-    `${client.name} ${client.area}`.toLowerCase().includes(clientSearchTerm.trim().toLowerCase()));
+    (clientCategoryFilter === 'Todos' || client.area === clientCategoryFilter)
+    && `${client.name} ${client.area}`.toLowerCase().includes(clientSearchTerm.trim().toLowerCase()));
   const clientPageSize = 2;
   const clientPageCount = Math.max(1, Math.ceil(matchingCommercialClients.length / clientPageSize));
   const visibleCommercialClients = matchingCommercialClients.slice(clientPage * clientPageSize, (clientPage + 1) * clientPageSize);
@@ -1463,6 +1466,19 @@ export default function App() {
                     autoCapitalize="none"
                   />
                 </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.clientCategoryFilters}>
+                  {clientCategoryOptions.map((category) => (
+                    <Pressable
+                      key={category}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: clientCategoryFilter === category }}
+                      style={[styles.clientCategoryFilter, clientCategoryFilter === category && styles.clientCategoryFilterActive]}
+                      onPress={() => { setClientCategoryFilter(category); setClientPage(0); }}
+                    >
+                      <Text style={[styles.clientCategoryFilterText, clientCategoryFilter === category && styles.clientCategoryFilterTextActive]}>{category}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
 
                 <View style={styles.requestList}>
                   {visibleCommercialClients.map((client) => (
@@ -2235,6 +2251,11 @@ const styles = StyleSheet.create({
   clientListHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
   clientListTitle: { flex: 1, minWidth: 140, marginBottom: 0 },
   clientSearchInput: { minHeight: 42, width: 210, maxWidth: '48%', backgroundColor: colors.white, color: colors.dark, borderWidth: 1, borderColor: colors.line, borderRadius: 8, paddingHorizontal: 10, fontSize: 13 },
+  clientCategoryFilters: { flexDirection: 'row', gap: 8, paddingBottom: 14 },
+  clientCategoryFilter: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 999, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
+  clientCategoryFilterActive: { backgroundColor: colors.dark, borderColor: colors.dark },
+  clientCategoryFilterText: { color: colors.dark, fontSize: 11, fontWeight: '600' },
+  clientCategoryFilterTextActive: { color: colors.gold },
   clientPagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 14 },
   pageButton: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
   pageButtonText: { color: colors.dark, fontSize: 12, fontWeight: '700' },
