@@ -7,10 +7,10 @@ export interface FragranceStock {
 
 export interface FragranceOrder {
   id: string;
-  fragrance_name: string;
   created_at: string;
   read_at: string | null;
   placement_details: string | null;
+  items: { fragrance_name: string; quantity: number }[];
   sensora_clients: {
     name: string;
     company_name: string;
@@ -30,7 +30,7 @@ export interface FragranceOrder {
   } | null;
 }
 
-const fragranceOrderFields = 'id, fragrance_name, created_at, read_at, placement_details, sensora_clients(name, company_name, contact_name, email, phone, city, status), sensora_installations(location_name, floor_number, room_number, product_name, scent, status)';
+const fragranceOrderFields = 'id, created_at, read_at, placement_details, items:sensora_fragrance_order_items(fragrance_name, quantity), sensora_clients(name, company_name, contact_name, email, phone, city, status), sensora_installations(location_name, floor_number, room_number, product_name, scent, status)';
 
 export const loadFragranceStock = async (): Promise<FragranceStock[]> => {
   if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
@@ -46,21 +46,28 @@ export const updateFragranceStock = async (name: string, quantity: number): Prom
   if (error || !data) throw new Error('No se pudo actualizar el stock.');
 };
 
-export const orderFragrance = async (name: string, placementDetails: string): Promise<void> => {
+export const orderFragrances = async (
+  items: { name: string; quantity: number }[],
+  placementDetails: string,
+): Promise<void> => {
   if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
-  const { error } = await supabase.rpc('sensora_order_fragrance', { requested_name: name, requested_installation_id: null, requested_placement_details: placementDetails.trim() });
+  const { error } = await supabase.rpc('sensora_order_fragrance_batch', {
+    requested_items: items,
+    requested_installation_id: null,
+    requested_placement_details: placementDetails.trim(),
+  });
   if (error) {
-    if (error.message.includes('stock disponible')) throw new Error('Este aroma no tiene stock disponible.');
+    if (error.message.includes('Stock insuficiente')) throw new Error(error.message.replace(/^.*Stock insuficiente:\s*/, 'Stock insuficiente: '));
     if (error.message.includes('comercial asignado')) throw new Error('No tienes un comercial asignado.');
     if (error.message.includes('dónde colocar')) throw new Error('Indica dónde colocar el ambientador.');
     if (error.message.includes('instalación')) throw new Error('La instalación seleccionada ya no está disponible.');
-    throw new Error('No se pudo realizar el pedido. Inténtalo de nuevo.');
+    throw new Error('No se pudo realizar el pedido. Comprueba el stock e inténtalo de nuevo.');
   }
 };
 
 export const loadFragranceOrders = async (): Promise<FragranceOrder[]> => {
   if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
-  const { data, error } = await supabase.from('sensora_fragrance_orders')
+  const { data, error } = await supabase.from('sensora_fragrance_order_batches')
     .select(fragranceOrderFields)
     .order('created_at', { ascending: false })
     .overrideTypes<FragranceOrder[], { merge: false }>();
@@ -70,7 +77,7 @@ export const loadFragranceOrders = async (): Promise<FragranceOrder[]> => {
 
 export const loadFragranceOrder = async (id: string): Promise<FragranceOrder | null> => {
   if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
-  const { data, error } = await supabase.from('sensora_fragrance_orders')
+  const { data, error } = await supabase.from('sensora_fragrance_order_batches')
     .select(fragranceOrderFields).eq('id', id).maybeSingle()
     .overrideTypes<FragranceOrder | null, { merge: false }>();
   if (error) throw new Error('No se pudo cargar el pedido.');
@@ -79,13 +86,14 @@ export const loadFragranceOrder = async (id: string): Promise<FragranceOrder | n
 
 export const markFragranceOrdersRead = async (orderIds: string[]): Promise<void> => {
   if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
-  const { error } = await supabase.rpc('sensora_mark_fragrance_orders_read', { order_ids: orderIds });
+  const { error } = await supabase.from('sensora_fragrance_order_batches')
+    .update({ read_at: new Date().toISOString() }).in('id', orderIds).is('read_at', null);
   if (error) throw new Error('No se pudieron marcar las notificaciones como leídas.');
 };
 
 export const deleteFragranceOrder = async (id: string): Promise<void> => {
   if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
-  const { data, error } = await supabase.from('sensora_fragrance_orders')
+  const { data, error } = await supabase.from('sensora_fragrance_order_batches')
     .delete().eq('id', id).select('id').maybeSingle();
   if (error || !data) throw new Error('No se pudo eliminar la notificación.');
 };

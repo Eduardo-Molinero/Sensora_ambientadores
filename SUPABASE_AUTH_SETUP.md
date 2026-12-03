@@ -42,7 +42,7 @@ El login real comprueba el rol de `sensora_profiles` después de autenticar con 
 
 Ejecuta las migraciones de pedidos `003`, `004`, `005` y `006` en orden en el SQL Editor del proyecto, después de las migraciones anteriores. El stock inicial es cero para evitar mostrar existencias inventadas. El administrador debe registrar las unidades reales desde **Menú > Catálogo** para habilitar pedidos.
 
-Cada pedido requiere una indicación de dónde colocar el ambientador, reserva una unidad y genera una notificación para el comercial asignado. Sin ubicación, stock o comercial asignado, el pedido no se crea. Los pedidos antiguos conservan su instalación, si tenían una. Las notificaciones se actualizan en el panel comercial mientras la aplicación está abierta; no son notificaciones push del dispositivo.
+Ejecuta también `supabase/migrations/20261203_011_fragrance_order_batches.sql` después de la migración 010. El catálogo del cliente permite acumular varios aromas y cantidades disponibles en una cesta; al confirmar, la base de datos reserva todas las unidades de manera atómica y crea un único pedido con varias líneas, por lo que el comercial recibe una sola notificación con el detalle completo. Los pedidos individuales anteriores se conservan como pedidos de una línea. Cada pedido requiere una indicación de dónde colocar los aromas y un comercial asignado. Las notificaciones se actualizan en el panel comercial mientras la aplicación está abierta; no son notificaciones push del dispositivo.
 
 ## Gestión de accesos de clientes
 

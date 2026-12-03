@@ -22,7 +22,7 @@ import {
   loadFragranceStock,
   markFragranceOrdersRead,
   deleteFragranceOrder,
-  orderFragrance,
+  orderFragrances,
   updateFragranceStock,
   type FragranceOrder,
   type FragranceStock,
@@ -234,6 +234,7 @@ export default function App() {
   const [accountPasswordError, setAccountPasswordError] = useState('');
   const [accountPasswordNotice, setAccountPasswordNotice] = useState('');
   const [fragranceStock, setFragranceStock] = useState<FragranceStock[]>([]);
+  const [fragranceCart, setFragranceCart] = useState<Record<string, number>>({});
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [fragranceMessage, setFragranceMessage] = useState('');
   const [savingFragrance, setSavingFragrance] = useState('');
@@ -248,6 +249,10 @@ export default function App() {
   const [requestedFragrance, setRequestedFragrance] = useState<string | null>(null);
   const [placementDetails, setPlacementDetails] = useState('');
   const fragranceOrderBusy = useRef(false);
+  const fragranceCartItems = fragranceSamples
+    .map((sample) => ({ name: sample.name, quantity: fragranceCart[sample.name] ?? 0 }))
+    .filter((item) => item.quantity > 0);
+  const fragranceCartCount = fragranceCartItems.reduce((total, item) => total + item.quantity, 0);
   const unreadNotifications = fragranceOrders.filter((order) => !order.read_at).length
     + assignedClientRequests.filter((request) => !request.commercial_read_at).length;
   const isMobile = width < 900;
@@ -763,8 +768,22 @@ export default function App() {
     return () => { active = false; clearInterval(interval); };
   }, [isAuthenticated, currentRole]);
 
-  const openFragranceOrder = (name: string) => {
-    setRequestedFragrance(name);
+  const updateFragranceCart = (name: string, change: number) => {
+    const availableStock = fragranceStock.find((item) => item.name === name)?.quantity ?? 0;
+    setFragranceCart((current) => {
+      const quantity = (current[name] ?? 0) + change;
+      if (quantity <= 0) {
+        const next = { ...current };
+        delete next[name];
+        return next;
+      }
+      if (quantity > availableStock) return current;
+      return { ...current, [name]: quantity };
+    });
+  };
+
+  const openFragranceCart = () => {
+    setRequestedFragrance('Cesta');
     setPlacementDetails('');
     setFragranceMessage('');
   };
@@ -774,20 +793,21 @@ export default function App() {
     setFragranceMessage('');
   };
 
-  const handleFragranceOrder = async (name: string) => {
-    if (fragranceOrderBusy.current || !placementDetails.trim()) return;
+  const handleFragranceCartSubmit = async () => {
+    if (fragranceOrderBusy.current || !placementDetails.trim() || !fragranceCartItems.length) return;
     fragranceOrderBusy.current = true;
-    setSavingFragrance(name);
+    setSavingFragrance('Cesta');
     setFragranceMessage('');
     try {
-      await orderFragrance(name, placementDetails);
+      await orderFragrances(fragranceCartItems.map(({ name, quantity }) => ({ name, quantity })), placementDetails);
       setRequestedFragrance(null);
-      setFragranceMessage(`Pedido de ${name} enviado a tu comercial.`);
+      setFragranceCart({});
+      setFragranceMessage(`Pedido de ${fragranceCartCount} unidad${fragranceCartCount === 1 ? '' : 'es'} enviado a tu comercial en una sola notificación.`);
       try {
         setFragranceStock(await loadFragranceStock());
       } catch {
         setFragranceStock([]);
-        setFragranceMessage(`Pedido de ${name} enviado. No se pudo actualizar el stock mostrado.`);
+        setFragranceMessage('Pedido enviado. No se pudo actualizar el stock mostrado.');
       }
     } catch (error) {
       setFragranceMessage(error instanceof Error ? error.message : 'No se pudo realizar el pedido.');
@@ -1217,41 +1237,55 @@ export default function App() {
             {fragranceMessage ? <View style={styles.noticeBanner}><Text style={styles.noticeText}>{fragranceMessage}</Text></View> : null}
 
             <View style={styles.scentGrid}>
-              {fragranceSamples.map((sample) => (
-                <View key={sample.name} style={styles.scentCard}>
-                  <View style={[styles.scentSwatch, { backgroundColor: sample.color }]}>
-                    <Text style={styles.scentIcon}>{sample.icon}</Text>
+              {fragranceSamples.map((sample) => {
+                const availableStock = fragranceStock.find((item) => item.name === sample.name)?.quantity ?? 0;
+                const cartQuantity = fragranceCart[sample.name] ?? 0;
+                return (
+                  <View key={sample.name} style={styles.scentCard}>
+                    <View style={[styles.scentSwatch, { backgroundColor: sample.color }]}>
+                      <Text style={styles.scentIcon}>{sample.icon}</Text>
+                    </View>
+                    <View style={styles.scentCopy}>
+                      <Text style={styles.scentFamily}>{sample.family}</Text>
+                      <Text style={styles.scentName}>{sample.name}</Text>
+                      <Text style={styles.scentNote}>{sample.note}</Text>
+                    </View>
+                    <View style={[styles.scentSampleBar, { backgroundColor: sample.color }]} />
+                    {isAuthenticated ? (
+                      <>
+                        <Text style={styles.stockLabel}>{fragranceStock.some((item) => item.name === sample.name) ? `Stock: ${availableStock}` : 'Stock no disponible'}</Text>
+                        {currentRole === 'cliente' ? (
+                          <View style={styles.cartQuantityControls}>
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${sample.name} de la cesta`} disabled={cartQuantity === 0 || !!savingFragrance} style={[styles.cartStepButton, (cartQuantity === 0 || !!savingFragrance) && styles.loginButtonDisabled]} onPress={() => updateFragranceCart(sample.name, -1)}>
+                              <Text style={styles.cartStepText}>−</Text>
+                            </Pressable>
+                            <Text style={styles.cartQuantityText}>{cartQuantity} en cesta</Text>
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Añadir ${sample.name} a la cesta`} disabled={cartQuantity >= availableStock || !!savingFragrance} style={[styles.cartStepButton, (cartQuantity >= availableStock || !!savingFragrance) && styles.loginButtonDisabled]} onPress={() => updateFragranceCart(sample.name, 1)}>
+                              <Text style={styles.cartStepText}>+</Text>
+                            </Pressable>
+                          </View>
+                        ) : currentRole === 'administrador' ? (
+                          <View style={styles.stockControls}>
+                            <TextInput accessibilityLabel={`Stock de ${sample.name}`} style={styles.stockInput} keyboardType="number-pad" value={stockDrafts[sample.name] ?? ''} onChangeText={(value) => setStockDrafts((drafts) => ({ ...drafts, [sample.name]: value }))} />
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Guardar stock de ${sample.name}`} disabled={!!savingFragrance} style={[styles.stockSave, !!savingFragrance && styles.loginButtonDisabled]} onPress={() => void handleStockSave(sample.name)}>
+                              <Text style={styles.fragranceButtonText}>Guardar</Text>
+                            </Pressable>
+                          </View>
+                        ) : null}
+                      </>
+                    ) : null}
                   </View>
-                  <View style={styles.scentCopy}>
-                    <Text style={styles.scentFamily}>{sample.family}</Text>
-                    <Text style={styles.scentName}>{sample.name}</Text>
-                    <Text style={styles.scentNote}>{sample.note}</Text>
-                  </View>
-                  <View style={[styles.scentSampleBar, { backgroundColor: sample.color }]} />
-                  {isAuthenticated ? (
-                    <>
-                      <Text style={styles.stockLabel}>
-                        {fragranceStock.find((item) => item.name === sample.name)
-                          ? `Stock: ${fragranceStock.find((item) => item.name === sample.name)?.quantity}`
-                          : 'Stock no disponible'}
-                      </Text>
-                      {currentRole === 'cliente' ? (
-                        <Pressable accessibilityRole="button" disabled={!!savingFragrance} style={[styles.fragranceButton, !!savingFragrance && styles.loginButtonDisabled]} onPress={() => openFragranceOrder(sample.name)}>
-                          <Text style={styles.fragranceButtonText}>Pedir aroma</Text>
-                        </Pressable>
-                      ) : currentRole === 'administrador' ? (
-                        <View style={styles.stockControls}>
-                          <TextInput accessibilityLabel={`Stock de ${sample.name}`} style={styles.stockInput} keyboardType="number-pad" value={stockDrafts[sample.name] ?? ''} onChangeText={(value) => setStockDrafts((drafts) => ({ ...drafts, [sample.name]: value }))} />
-                          <Pressable accessibilityRole="button" accessibilityLabel={`Guardar stock de ${sample.name}`} disabled={!!savingFragrance} style={[styles.stockSave, !!savingFragrance && styles.loginButtonDisabled]} onPress={() => void handleStockSave(sample.name)}>
-                            <Text style={styles.fragranceButtonText}>Guardar</Text>
-                          </Pressable>
-                        </View>
-                      ) : null}
-                    </>
-                  ) : null}
-                </View>
-              ))}
+                );
+              })}
             </View>
+            {currentRole === 'cliente' ? (
+              <View style={styles.fragranceCartSummary}>
+                <Text style={styles.fragranceCartSummaryText}>{fragranceCartCount ? `${fragranceCartCount} unidad${fragranceCartCount === 1 ? '' : 'es'} en la cesta` : 'Selecciona los aromas para tu pedido'}</Text>
+                <Pressable accessibilityRole="button" disabled={!fragranceCartCount || !!savingFragrance} style={[styles.fragranceButton, (!fragranceCartCount || !!savingFragrance) && styles.loginButtonDisabled]} onPress={openFragranceCart}>
+                  <Text style={styles.fragranceButtonText}>Ver cesta</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
         </ScrollView>
         {renderBottomNav()}
@@ -1499,8 +1533,9 @@ export default function App() {
               {!notificationError && fragranceOrders.length === 0 && assignedClientRequests.length === 0 ? <Text style={styles.notificationEmpty}>No hay notificaciones.</Text> : null}
               {fragranceOrders.map((order) => (
                 <View key={order.id} style={[styles.notificationRow, order.read_at && styles.notificationRowRead]}>
-                  <Pressable accessibilityRole={Platform.OS === 'web' ? 'link' : 'button'} accessibilityLabel={`Ver pedido de ${order.fragrance_name} de ${order.sensora_clients?.name || 'cliente'}`} {...(Platform.OS === 'web' ? { href: `#pedidoAroma/${order.id}`, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } : {})} onPress={Platform.OS === 'web' ? undefined : () => openFragranceOrderDetail(order)}>
-                    <Text style={styles.notificationOrder}>{order.read_at ? '' : '● '}Pedido de {order.fragrance_name}</Text>
+                  <Pressable accessibilityRole={Platform.OS === 'web' ? 'link' : 'button'} accessibilityLabel={`Ver pedido de ${order.items.map((item) => item.fragrance_name).join(', ')} de ${order.sensora_clients?.name || 'cliente'}`} {...(Platform.OS === 'web' ? { href: `#pedidoAroma/${order.id}`, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } : {})} onPress={Platform.OS === 'web' ? undefined : () => openFragranceOrderDetail(order)}>
+                    <Text style={styles.notificationOrder}>{order.read_at ? '' : '● '}Pedido de {order.items.length === 1 ? order.items[0].fragrance_name : `${order.items.length} aromas`}</Text>
+                    <Text style={styles.notificationClient}>{order.items.map((item) => `${item.fragrance_name} × ${item.quantity}`).join(' · ')}</Text>
                     <Text style={styles.notificationClient}>{order.sensora_clients?.name || 'Cliente'}</Text>
                     <Text style={styles.notificationDate}>{new Date(order.created_at).toLocaleString('es-ES')}</Text>
                   </Pressable>
@@ -1731,8 +1766,15 @@ export default function App() {
                 </Pressable>
               </View>
               <Text style={styles.dateText}>PEDIDO DE AROMA</Text>
-              <Text style={styles.mainTitle}>{order.fragrance_name}</Text>
+              <Text style={styles.mainTitle}>{order.items.length === 1 ? order.items[0].fragrance_name : `Pedido de ${order.items.length} aromas`}</Text>
               <Text style={styles.detailDate}>{new Date(order.created_at).toLocaleString('es-ES')}</Text>
+              <Text style={styles.detailSection}>Aromas solicitados</Text>
+              {order.items.map((item) => (
+                <View key={item.fragrance_name} style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>{item.fragrance_name}</Text>
+                  <Text style={styles.detailValue}>× {item.quantity}</Text>
+                </View>
+              ))}
               <Text style={styles.detailSection}>Cliente</Text>
               {clientFields.map(([label, value]) => (
                 <View key={label} style={styles.detailRow}>
@@ -1795,20 +1837,34 @@ export default function App() {
       ))}
       {screen === 'cliente' && renderClient()}
 
-      {screen === 'catalogo' && currentRole === 'cliente' && requestedFragrance ? (
+      {screen === 'catalogo' && currentRole === 'cliente' && requestedFragrance === 'Cesta' ? (
         <View style={styles.moreOverlay}>
           <View style={styles.orderDialog}>
             <View style={styles.notificationHeader}>
               <View style={styles.orderDialogHeading}>
-                <Text style={styles.dateText}>PEDIR AROMA</Text>
-                <Text style={styles.notificationTitle}>{requestedFragrance}</Text>
+                <Text style={styles.dateText}>PEDIDO DE AROMAS</Text>
+                <Text style={styles.notificationTitle}>{fragranceCartCount} unidad{fragranceCartCount === 1 ? '' : 'es'}</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Cerrar pedido de aroma" disabled={!!savingFragrance} onPress={closeFragranceOrder} style={styles.notificationClose}>
                 <Text style={styles.notificationCloseText}>×</Text>
               </Pressable>
             </View>
             <ScrollView style={styles.orderInstallationList} contentContainerStyle={styles.orderInstallationContent} keyboardShouldPersistTaps="handled">
-              <Text style={styles.placementLabel}>¿Dónde colocamos el ambientador?</Text>
+              {fragranceCartItems.map((item) => (
+                <View key={item.name} style={styles.cartOrderRow}>
+                  <Text style={styles.cartOrderName}>{item.name}</Text>
+                  <View style={styles.cartQuantityControls}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.name} de la cesta`} disabled={!!savingFragrance} style={styles.cartStepButton} onPress={() => updateFragranceCart(item.name, -1)}>
+                      <Text style={styles.cartStepText}>−</Text>
+                    </Pressable>
+                    <Text style={styles.cartQuantityText}>× {item.quantity}</Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Añadir ${item.name} a la cesta`} disabled={!!savingFragrance || item.quantity >= (fragranceStock.find((stock) => stock.name === item.name)?.quantity ?? 0)} style={styles.cartStepButton} onPress={() => updateFragranceCart(item.name, 1)}>
+                      <Text style={styles.cartStepText}>+</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+              <Text style={styles.placementLabel}>¿Dónde colocamos estos aromas?</Text>
               <TextInput
                 accessibilityLabel="Ubicación del ambientador"
                 style={styles.placementInput}
@@ -1826,8 +1882,8 @@ export default function App() {
               <Pressable accessibilityRole="button" disabled={!!savingFragrance} style={styles.orderCancel} onPress={closeFragranceOrder}>
                 <Text style={styles.orderCancelText}>Cancelar</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" disabled={!placementDetails.trim() || !!savingFragrance} style={[styles.orderConfirm, (!placementDetails.trim() || !!savingFragrance) && styles.loginButtonDisabled]} onPress={() => void handleFragranceOrder(requestedFragrance)}>
-                <Text style={styles.fragranceButtonText}>{savingFragrance ? 'Enviando…' : 'Confirmar pedido'}</Text>
+              <Pressable accessibilityRole="button" disabled={!fragranceCartItems.length || !placementDetails.trim() || !!savingFragrance} style={[styles.orderConfirm, (!fragranceCartItems.length || !placementDetails.trim() || !!savingFragrance) && styles.loginButtonDisabled]} onPress={() => void handleFragranceCartSubmit()}>
+                <Text style={styles.fragranceButtonText}>{savingFragrance ? 'Enviando…' : 'Enviar pedido completo'}</Text>
               </Pressable>
             </View>
           </View>
@@ -2012,6 +2068,14 @@ const styles = StyleSheet.create({
   stockLabel: { color: colors.muted, fontSize: 12, marginTop: 10, marginBottom: 8 },
   fragranceButton: { backgroundColor: colors.gold, borderRadius: 8, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   fragranceButtonText: { color: colors.dark, fontSize: 12, fontWeight: '700' },
+  cartQuantityControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 6 },
+  cartStepButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 8, backgroundColor: colors.white },
+  cartStepText: { color: colors.dark, fontSize: 18, fontWeight: '700' },
+  cartQuantityText: { minWidth: 62, color: colors.dark, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  fragranceCartSummary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8, padding: 14, borderRadius: 8, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
+  fragranceCartSummaryText: { flex: 1, color: colors.dark, fontSize: 13, fontWeight: '600' },
+  cartOrderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderColor: colors.line },
+  cartOrderName: { flex: 1, color: colors.dark, fontSize: 14, fontWeight: '700' },
   stockControls: { flexDirection: 'row', gap: 6 },
   stockInput: { flex: 1, minWidth: 0, minHeight: 40, backgroundColor: colors.white, color: colors.dark, borderColor: colors.line, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8 },
   stockSave: { backgroundColor: colors.gold, borderRadius: 8, minHeight: 40, justifyContent: 'center', paddingHorizontal: 9 },
