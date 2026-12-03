@@ -5,6 +5,7 @@ export interface InstallationClient {
   name: string;
   company_name: string;
   city: string;
+  commercial_user_id: string | null;
 }
 
 export interface InstallationRecord {
@@ -24,7 +25,7 @@ export const loadInstallationClients = async (): Promise<InstallationClient[]> =
 
   const { data, error } = await supabase
     .from('sensora_clients')
-    .select('id, name, company_name, city')
+    .select('id, name, company_name, city, commercial_user_id')
     .order('name');
 
   if (error) throw new Error('No se pudieron cargar los clientes asignados.');

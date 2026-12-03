@@ -16,6 +16,7 @@ import {
 import { changeOwnPassword, restoreUserRole, signInForRole, signOutUser } from './src/lib/auth';
 import ClientAccountsSettings from './src/components/ClientAccountsSettings';
 import PasswordInput from './src/components/PasswordInput';
+import { loadCommercialAccounts, type CommercialAccount } from './src/lib/clientAccounts';
 import { isSupabaseConfigured, supabase } from './src/lib/supabase';
 import {
   loadFragranceOrders,
@@ -205,6 +206,7 @@ export default function App() {
   const [selectedCommercialClient, setSelectedCommercialClient] = useState<string | null>(null);
   const [selectedCommercialClientId, setSelectedCommercialClientId] = useState('');
   const [installationClients, setInstallationClients] = useState<InstallationClient[]>([]);
+  const [commercialAccounts, setCommercialAccounts] = useState<CommercialAccount[]>([]);
   const [savedInstallations, setSavedInstallations] = useState<InstallationRecord[]>([]);
   const [showInstallationForm, setShowInstallationForm] = useState(false);
   const [installationLocationName, setInstallationLocationName] = useState('');
@@ -303,6 +305,11 @@ export default function App() {
       nextVisit: null as string | null,
     }))
     : commercialClients.map((client) => ({ ...client, id: '', nextVisit: client.nextVisit as string | null }));
+  const commercialAssignmentGroups = commercialAccounts.map((commercial) => ({
+    ...commercial,
+    clients: installationClients.filter((client) => client.commercial_user_id === commercial.user_id),
+  }));
+  const unassignedClients = installationClients.filter((client) => !client.commercial_user_id);
 
   const hasLiveDashboardData = isSupabaseConfigured && isAuthenticated;
   const dashboardDateLabel = new Date().toLocaleDateString('es-ES', {
@@ -373,7 +380,6 @@ export default function App() {
     { key: 'solicitudes', label: 'Solicitudes', icon: '📨' },
     { key: 'comerciales', label: 'Comerciales', icon: '💼' },
     { key: 'catalogo', label: 'Catálogo', icon: '📚' },
-    { key: 'productos', label: 'Productos', icon: '🧾' },
     { key: 'informes', label: 'Informes', icon: '📊' },
     { key: 'configuracion', label: 'Configuración', icon: '⚙️' },
     { key: 'salir', label: 'Salir', icon: '🚪', danger: true },
@@ -414,7 +420,7 @@ export default function App() {
 
     if (key === 'comerciales') {
       navigateToScreen('comercial');
-      setActiveTab('Clientes');
+      setActiveTab('Comerciales');
       return;
     }
 
@@ -423,7 +429,7 @@ export default function App() {
       return;
     }
 
-    if (key === 'productos' || key === 'informes') {
+    if (key === 'informes') {
       setDemoNotice(`Sección de demo: ${key}.`);
       navigateToScreen('administrador');
       return;
@@ -686,11 +692,13 @@ export default function App() {
     if (!AUTH_ENABLED || !isSupabaseConfigured || !isAuthenticated) return;
     let isMounted = true;
 
-    void Promise.all([loadInstallationClients(), loadInstallations()])
-      .then(([clients, installations]) => {
+    const accountsPromise = currentRole === 'administrador' ? loadCommercialAccounts() : Promise.resolve([]);
+    void Promise.all([loadInstallationClients(), loadInstallations(), accountsPromise])
+      .then(([clients, installations, accounts]) => {
         if (!isMounted) return;
         setInstallationClients(clients);
         setSavedInstallations(installations);
+        setCommercialAccounts(accounts);
       })
       .catch((error) => {
         if (isMounted) setDemoNotice(error instanceof Error ? error.message : 'No se pudieron cargar las instalaciones.');
@@ -1434,7 +1442,7 @@ export default function App() {
               </View>
             </View>
 
-            {currentRole === 'administrador' || activeTab === 'Clientes' ? (
+            {activeTab === 'Clientes' ? (
               <>
                 <Text style={styles.sectionTitle}>{hasLiveDashboardData ? 'Clientes asignados' : 'Clientes activos'}</Text>
 
@@ -1466,7 +1474,50 @@ export default function App() {
               </>
             ) : null}
 
-            {currentRole === 'administrador' || activeTab === 'Instalaciones' ? (
+            {currentRole === 'administrador' && activeTab === 'Comerciales' ? (
+              <>
+                <Text style={styles.sectionTitle}>Comerciales ({commercialAssignmentGroups.length})</Text>
+                {commercialAssignmentGroups.length === 0 ? <Text style={styles.emptyInstallations}>No hay perfiles comerciales configurados.</Text> : null}
+                <View style={styles.requestList}>
+                  {commercialAssignmentGroups.map((commercial) => (
+                    <View key={commercial.user_id} style={styles.detailCard}>
+                      <View style={styles.cardHeader}>
+                        <Text style={styles.cardClient}>COMERCIAL</Text>
+                        <View style={styles.statusPill}><Text style={styles.statusText}>{commercial.clients.length} clientes</Text></View>
+                      </View>
+                      <Text style={styles.cardTitle}>{commercial.full_name || 'Comercial'}</Text>
+                      {commercial.clients.length ? commercial.clients.map((client) => (
+                        <View key={client.id} style={styles.miniListRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.miniTitle}>{client.name}</Text>
+                            <Text style={styles.miniDetail}>{client.company_name || client.city || 'Sin sector indicado'}</Text>
+                          </View>
+                          <View style={styles.smallTag}><Text style={styles.smallTagText}>{savedInstallations.filter((item) => item.client_id === client.id).length} instalaciones</Text></View>
+                        </View>
+                      )) : <Text style={styles.emptyInstallations}>Sin clientes asignados.</Text>}
+                    </View>
+                  ))}
+                  {unassignedClients.length ? (
+                    <View style={styles.detailCard}>
+                      <View style={styles.cardHeader}>
+                        <Text style={styles.cardClient}>SIN COMERCIAL ASIGNADO</Text>
+                        <View style={styles.statusPill}><Text style={styles.statusText}>{unassignedClients.length} clientes</Text></View>
+                      </View>
+                      {unassignedClients.map((client) => (
+                        <View key={client.id} style={styles.miniListRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.miniTitle}>{client.name}</Text>
+                            <Text style={styles.miniDetail}>{client.company_name || client.city || 'Sin sector indicado'}</Text>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              </>
+            ) : null}
+
+            {activeTab === 'Instalaciones' ? (
               <View style={styles.requestList}>
                 {commercialClientCards
                   .filter((client) => !selectedCommercialClient || client.name === selectedCommercialClient)
