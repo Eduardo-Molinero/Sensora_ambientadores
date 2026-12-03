@@ -11,6 +11,7 @@ export interface ClientRequestRecord {
   details: string;
   status: ClientRequestStatus;
   created_at: string;
+  commercial_read_at: string | null;
   sensora_clients: { name: string; company_name: string } | null;
   sensora_installations: {
     location_name: string;
@@ -21,7 +22,7 @@ export interface ClientRequestRecord {
   } | null;
 }
 
-const requestFields = 'id, client_id, commercial_user_id, installation_id, request_type, details, status, created_at, sensora_clients(name, company_name), sensora_installations(location_name, floor_number, room_number, product_name, scent)';
+const requestFields = 'id, client_id, commercial_user_id, installation_id, request_type, details, status, created_at, commercial_read_at, sensora_clients(name, company_name), sensora_installations(location_name, floor_number, room_number, product_name, scent)';
 
 export const loadClientRequests = async (): Promise<ClientRequestRecord[]> => {
   if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
@@ -44,6 +45,26 @@ export const createClientRequest = async (installationId: string, details: strin
     if (error.message.includes('Describe')) throw new Error('Describe la solicitud antes de enviarla.');
     throw new Error('No se pudo enviar la solicitud. Inténtalo de nuevo.');
   }
+};
+
+export const createAmbientadorRequest = async (details: string): Promise<void> => {
+  if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
+  const { error } = await supabase.rpc('sensora_create_ambientador_request', {
+    requested_details: details.trim(),
+  });
+  if (error) {
+    if (error.message.includes('comercial asignado')) throw new Error('No tienes un comercial asignado.');
+    if (error.message.includes('Describe')) throw new Error('Indica dónde necesitas el ambientador.');
+    throw new Error('No se pudo enviar la solicitud. Inténtalo de nuevo.');
+  }
+};
+
+export const markClientRequestRead = async (requestId: string): Promise<void> => {
+  if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
+  const { data, error } = await supabase.from('sensora_client_requests')
+    .update({ commercial_read_at: new Date().toISOString() }).eq('id', requestId)
+    .is('commercial_read_at', null).select('id').maybeSingle();
+  if (error || !data) throw new Error('No se pudo marcar la solicitud como leída.');
 };
 
 export const deleteClientRequest = async (requestId: string): Promise<void> => {

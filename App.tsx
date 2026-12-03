@@ -36,8 +36,10 @@ import {
 } from './src/lib/installations';
 import {
   createClientRequest,
+  createAmbientadorRequest,
   deleteClientRequest,
   loadClientRequests,
+  markClientRequestRead,
   updateClientRequestStatus,
   type ClientRequestRecord,
   type ClientRequestStatus,
@@ -212,6 +214,9 @@ export default function App() {
   const [installationFormError, setInstallationFormError] = useState('');
   const [savingInstallation, setSavingInstallation] = useState(false);
   const [clientRequestDraft, setClientRequestDraft] = useState<{ installationId: string; installation: string; details: string } | null>(null);
+  const [showAmbientadorRequestForm, setShowAmbientadorRequestForm] = useState(false);
+  const [ambientadorRequestLocation, setAmbientadorRequestLocation] = useState('');
+  const [savingAmbientadorRequest, setSavingAmbientadorRequest] = useState(false);
   const [clientRequestList, setClientRequestList] = useState<ClientRequestRecord[]>([]);
   const [demoClientRequestList, setDemoClientRequestList] = useState(clientRequests);
   const [loadingClientRequests, setLoadingClientRequests] = useState(false);
@@ -243,7 +248,8 @@ export default function App() {
   const [requestedFragrance, setRequestedFragrance] = useState<string | null>(null);
   const [placementDetails, setPlacementDetails] = useState('');
   const fragranceOrderBusy = useRef(false);
-  const unreadOrders = fragranceOrders.filter((order) => !order.read_at).length;
+  const unreadNotifications = fragranceOrders.filter((order) => !order.read_at).length
+    + assignedClientRequests.filter((request) => !request.commercial_read_at).length;
   const isMobile = width < 900;
   const bottomNavItems = currentRole === 'administrador'
     ? [
@@ -742,9 +748,10 @@ export default function App() {
     if (!isAuthenticated || currentRole !== 'comercial') return;
     let active = true;
     const refresh = () => {
-      void loadFragranceOrders().then((orders) => {
+      void Promise.all([loadFragranceOrders(), loadClientRequests()]).then(([orders, requests]) => {
         if (active) {
           setFragranceOrders(orders);
+          setAssignedClientRequests(requests);
           setNotificationError('');
         }
       }).catch(() => {
@@ -813,11 +820,56 @@ export default function App() {
   const openNotifications = async () => {
     setShowNotifications(true);
     try {
-      const orders = await loadFragranceOrders();
+      const [orders, requests] = await Promise.all([loadFragranceOrders(), loadClientRequests()]);
       setFragranceOrders(orders);
+      setAssignedClientRequests(requests);
       setNotificationError('');
     } catch {
       setNotificationError('No se pudieron actualizar las notificaciones.');
+    }
+  };
+
+  const handleMarkClientRequestRead = async (requestId: string) => {
+    if (orderActionBusy) return;
+    setOrderActionBusy(`request:${requestId}`);
+    try {
+      await markClientRequestRead(requestId);
+      await refreshClientRequests();
+      setNotificationError('');
+    } catch (error) {
+      setNotificationError(error instanceof Error ? error.message : 'No se pudo marcar como leída.');
+    } finally {
+      setOrderActionBusy('');
+    }
+  };
+
+  const handleAmbientadorRequestSubmit = async () => {
+    const location = ambientadorRequestLocation.trim();
+    if (savingAmbientadorRequest || location.length < 3) return;
+    setSavingAmbientadorRequest(true);
+    setClientRequestError('');
+    try {
+      if (isSupabaseConfigured && isAuthenticated) {
+        await createAmbientadorRequest(location);
+        await refreshClientRequests();
+      } else {
+        setDemoClientRequestList((current) => [{
+          id: `client-request-${nextDemoRequestId}`,
+          title: 'Añadir ambientador',
+          subtitle: location,
+          date: 'Solicitado • hoy',
+          status: 'PENDIENTE',
+        }, ...current]);
+        setNextDemoRequestId((current) => current + 1);
+      }
+      setAmbientadorRequestLocation('');
+      setShowAmbientadorRequestForm(false);
+      setActiveTab('Solicitudes');
+      setDemoNotice('Solicitud para añadir un ambientador enviada a tu comercial.');
+    } catch (error) {
+      setClientRequestError(error instanceof Error ? error.message : 'No se pudo enviar la solicitud.');
+    } finally {
+      setSavingAmbientadorRequest(false);
     }
   };
 
@@ -1219,9 +1271,9 @@ export default function App() {
                   <Text style={styles.roleBadgeText}>{roleLabel}</Text>
                 </Pressable>
                 {currentRole === 'comercial' ? (
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Notificaciones${unreadOrders ? `, ${unreadOrders} sin leer` : ''}`} style={styles.notificationButton} onPress={() => showNotifications ? setShowNotifications(false) : void openNotifications()}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Notificaciones${unreadNotifications ? `, ${unreadNotifications} sin leer` : ''}`} style={styles.notificationButton} onPress={() => showNotifications ? setShowNotifications(false) : void openNotifications()}>
                     <Text style={styles.notificationBell}>🔔</Text>
-                    {unreadOrders > 0 ? <View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadOrders > 99 ? '99+' : unreadOrders}</Text></View> : null}
+                    {unreadNotifications > 0 ? <View style={styles.notificationBadge}><Text style={styles.notificationBadgeText}>{unreadNotifications > 99 ? '99+' : unreadNotifications}</Text></View> : null}
                   </Pressable>
                 ) : null}
               </View>
@@ -1410,7 +1462,7 @@ export default function App() {
                       <View style={styles.statusPill}><Text style={styles.statusText}>{request.status}</Text></View>
                     </View>
                     <Text style={styles.cardTitle}>{request.request_type}</Text>
-                    <Text style={styles.cardDetail}>{request.sensora_installations?.location_name || 'Instalación eliminada'} · {new Date(request.created_at).toLocaleString('es-ES')}</Text>
+                    <Text style={styles.cardDetail}>{request.sensora_installations?.location_name || (request.request_type === 'Añadir ambientador' ? 'Nueva instalación' : 'Instalación eliminada')} · {new Date(request.created_at).toLocaleString('es-ES')}</Text>
                     <Text style={styles.cardNote}>{request.details}</Text>
                     {request.status === 'PENDIENTE' ? (
                       <View style={styles.buttonRow}>
@@ -1444,7 +1496,7 @@ export default function App() {
             </View>
             <ScrollView contentContainerStyle={styles.notificationList}>
               {notificationError ? <Text style={styles.notificationEmpty}>{notificationError}</Text> : null}
-              {!notificationError && fragranceOrders.length === 0 ? <Text style={styles.notificationEmpty}>No hay pedidos de aromas.</Text> : null}
+              {!notificationError && fragranceOrders.length === 0 && assignedClientRequests.length === 0 ? <Text style={styles.notificationEmpty}>No hay notificaciones.</Text> : null}
               {fragranceOrders.map((order) => (
                 <View key={order.id} style={[styles.notificationRow, order.read_at && styles.notificationRowRead]}>
                   <Pressable accessibilityRole={Platform.OS === 'web' ? 'link' : 'button'} accessibilityLabel={`Ver pedido de ${order.fragrance_name} de ${order.sensora_clients?.name || 'cliente'}`} {...(Platform.OS === 'web' ? { href: `#pedidoAroma/${order.id}`, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } : {})} onPress={Platform.OS === 'web' ? undefined : () => openFragranceOrderDetail(order)}>
@@ -1461,6 +1513,19 @@ export default function App() {
                       <Text style={styles.notificationReadText}>Marcar como leído</Text>
                     </Pressable>
                   )}
+                </View>
+              ))}
+              {assignedClientRequests.map((request) => (
+                <View key={`client-request-${request.id}`} style={[styles.notificationRow, request.commercial_read_at && styles.notificationRowRead]}>
+                  <Text style={styles.notificationOrder}>{request.commercial_read_at ? '' : '● '}Solicitud: {request.request_type}</Text>
+                  <Text style={styles.notificationClient}>{request.sensora_clients?.company_name || request.sensora_clients?.name || 'Cliente'}</Text>
+                  <Text style={styles.notificationDate}>{new Date(request.created_at).toLocaleString('es-ES')}</Text>
+                  <Text style={styles.notificationClient}>{request.details}</Text>
+                  {!request.commercial_read_at ? (
+                    <Pressable accessibilityRole="button" disabled={!!orderActionBusy} style={styles.notificationRead} onPress={() => void handleMarkClientRequestRead(request.id)}>
+                      <Text style={styles.notificationReadText}>{orderActionBusy === `request:${request.id}` ? 'Guardando…' : 'Marcar como leída'}</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               ))}
             </ScrollView>
@@ -1484,7 +1549,7 @@ export default function App() {
       ? clientRequestList.map((request) => ({
         id: request.id,
         title: request.request_type,
-        subtitle: request.sensora_installations?.location_name ?? 'Instalación eliminada',
+        subtitle: request.sensora_installations?.location_name ?? (request.request_type === 'Añadir ambientador' ? 'Nueva instalación' : 'Instalación eliminada'),
         date: `Solicitado • ${new Date(request.created_at).toLocaleString('es-ES')}`,
         status: request.status,
         details: request.details,
@@ -1572,6 +1637,33 @@ export default function App() {
             {currentRole === 'administrador' || activeTab === 'Solicitudes' ? (
               <>
                 <Text style={styles.sectionTitle}>Solicitudes</Text>
+
+                <Pressable style={styles.fullButton} onPress={() => {
+                  setShowAmbientadorRequestForm((visible) => !visible);
+                  setClientRequestError('');
+                  setDemoNotice('');
+                }}>
+                  <Text style={styles.fullButtonText}>{showAmbientadorRequestForm ? 'Cerrar solicitud' : '+ Solicitar añadir un ambientador'}</Text>
+                </Pressable>
+
+                {showAmbientadorRequestForm ? (
+                  <View style={styles.infoCard}>
+                    <Text style={styles.cardClient}>NUEVO AMBIENTADOR</Text>
+                    <Text style={styles.cardDetail}>Indica en qué zona necesitas que se instale.</Text>
+                    <TextInput
+                      accessibilityLabel="Zona donde añadir un ambientador"
+                      style={styles.formInput}
+                      value={ambientadorRequestLocation}
+                      onChangeText={setAmbientadorRequestLocation}
+                      placeholder="Ej.: recepción, comedor o sala de espera"
+                      placeholderTextColor={colors.muted}
+                      maxLength={1000}
+                    />
+                    <Pressable disabled={savingAmbientadorRequest || ambientadorRequestLocation.trim().length < 3} style={[styles.primaryButton, (savingAmbientadorRequest || ambientadorRequestLocation.trim().length < 3) && styles.loginButtonDisabled]} onPress={() => void handleAmbientadorRequestSubmit()}>
+                      <Text style={styles.primaryButtonText}>{savingAmbientadorRequest ? 'Enviando…' : 'Enviar al comercial'}</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
 
                 <View style={styles.requestList}>
                   {loadingClientRequests && isSupabaseConfigured && isAuthenticated ? <Text style={styles.emptyInstallations}>Cargando solicitudes…</Text> : null}
