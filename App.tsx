@@ -6,6 +6,7 @@ import {
   SafeAreaView,
   ScrollView,
   StyleSheet,
+  Linking,
   Text,
   TextInput,
   View,
@@ -243,6 +244,8 @@ export default function App() {
   const [orderActionBusy, setOrderActionBusy] = useState('');
   const [orderDeleteConfirm, setOrderDeleteConfirm] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showRoutePlanner, setShowRoutePlanner] = useState(false);
+  const [routeError, setRouteError] = useState('');
   const [selectedFragranceOrder, setSelectedFragranceOrder] = useState<FragranceOrder | null>(null);
   const [detailOrderId, setDetailOrderId] = useState<string | null>(getFragranceOrderIdFromLocation);
   const [orderDetailError, setOrderDetailError] = useState('');
@@ -255,6 +258,19 @@ export default function App() {
   const fragranceCartCount = fragranceCartItems.reduce((total, item) => total + item.quantity, 0);
   const unreadNotifications = fragranceOrders.filter((order) => !order.read_at).length
     + assignedClientRequests.filter((request) => !request.commercial_read_at).length;
+  const routeStops = fragranceOrders.reduce<Array<{ clientId: string; name: string; city: string; orders: number; aromas: string[] }>>((stops, order) => {
+    const client = order.sensora_clients;
+    if (!client) return stops;
+    let stop = stops.find((item) => item.clientId === order.client_id);
+    if (!stop) {
+      stop = { clientId: order.client_id, name: client.company_name || client.name, city: client.city, orders: 0, aromas: [] };
+      stops.push(stop);
+    }
+    stop.orders += 1;
+    order.items.forEach((item) => stop?.aromas.push(`${item.fragrance_name} × ${item.quantity}`));
+    return stops;
+  }, []).sort((first, second) => `${first.city} ${first.name}`.localeCompare(`${second.city} ${second.name}`, 'es'));
+  const routeSegments = Array.from({ length: Math.ceil(routeStops.length / 4) }, (_, index) => routeStops.slice(index * 4, index * 4 + 4));
   const isMobile = width < 900;
   const bottomNavItems = currentRole === 'administrador'
     ? [
@@ -265,7 +281,7 @@ export default function App() {
       { label: 'Más', icon: '☰' },
     ]
     : currentRole === 'comercial'
-      ? [{ label: 'Clientes', icon: '👥' }, { label: 'Instalaciones', icon: '📍' }, { label: 'Salir', icon: '🚪' }]
+      ? [{ label: 'Clientes', icon: '👥' }, { label: 'Instalaciones', icon: '📍' }, { label: 'Ruta', icon: '🚗' }, { label: 'Salir', icon: '🚪' }]
       : [{ label: 'Instalaciones', icon: '📍' }, { label: 'Solicitudes', icon: '📨' }, { label: 'Aromas', icon: '🌿' }, { label: 'Cuenta', icon: '👤' }, { label: 'Salir', icon: '🚪' }];
   const signedInClientName = currentRole === 'cliente' && isAuthenticated ? installationClients[0]?.name : '';
   const roleLabel = (signedInClientName || currentRole).toUpperCase();
@@ -415,6 +431,14 @@ export default function App() {
       setAccountPasswordError('');
       setAccountPasswordNotice('');
       setShowAccountSecurity(true);
+      return;
+    }
+
+    if (currentRole === 'comercial' && item === 'Ruta') {
+      setActiveTab('Ruta');
+      setRouteError('');
+      setShowRoutePlanner(true);
+      void loadFragranceOrders().then(setFragranceOrders).catch(() => setRouteError('No se pudieron cargar las reposiciones pendientes.'));
       return;
     }
 
@@ -860,6 +884,24 @@ export default function App() {
       setNotificationError(error instanceof Error ? error.message : 'No se pudo marcar como leída.');
     } finally {
       setOrderActionBusy('');
+    }
+  };
+
+  const openRouteSegment = async (
+    stops: Array<{ name: string; city: string }>,
+    origin?: { name: string; city: string },
+  ) => {
+    if (!stops.length) return;
+    const place = (stop: { name: string; city: string }) => [stop.name, stop.city].filter(Boolean).join(', ');
+    const destination = stops[stops.length - 1];
+    const waypoints = stops.slice(0, -1).map(place).join('|');
+    const params = [`api=1`, 'travelmode=driving', `destination=${encodeURIComponent(place(destination))}`];
+    if (origin) params.push(`origin=${encodeURIComponent(place(origin))}`);
+    if (waypoints) params.push(`waypoints=${encodeURIComponent(waypoints)}`);
+    try {
+      await Linking.openURL(`https://www.google.com/maps/dir/?${params.join('&')}`);
+    } catch {
+      setRouteError('No se pudo abrir Google Maps en este dispositivo.');
     }
   };
 
@@ -1520,6 +1562,43 @@ export default function App() {
         </ScrollView>
 
         {renderBottomNav()}
+        {currentRole === 'comercial' && showRoutePlanner ? (
+          <View style={styles.moreOverlay}>
+            <View style={styles.routePlannerCard}>
+              <View style={styles.notificationHeader}>
+                <Text style={styles.notificationTitle}>Ruta de reposición</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Cerrar ruta" onPress={() => { setShowRoutePlanner(false); setActiveTab('Clientes'); }} style={styles.notificationClose}>
+                  <Text style={styles.notificationCloseText}>×</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.routePlannerHelp}>Una parada por cliente con pedidos aún pendientes. Google Maps inicia desde tu ubicación y calcula la ruta en coche.</Text>
+              <Text style={styles.routePlannerCaveat}>Las fichas solo guardan nombre y ciudad; una dirección completa dará una ubicación más precisa. Las paradas se ordenan por ciudad y nombre.</Text>
+              {routeError ? <Text style={styles.loginError}>{routeError}</Text> : null}
+              <ScrollView style={styles.routeStopsList} contentContainerStyle={styles.routeStopsContent}>
+                {!routeError && routeStops.length === 0 ? <Text style={styles.notificationEmpty}>No hay reposiciones pendientes.</Text> : null}
+                {routeStops.map((stop, index) => (
+                  <View key={stop.clientId} style={styles.routeStopRow}>
+                    <Text style={styles.routeStopNumber}>{index + 1}</Text>
+                    <View style={styles.routeStopDetails}>
+                      <Text style={styles.routeStopName}>{stop.name}</Text>
+                      <Text style={styles.notificationDate}>{stop.city || 'Ciudad sin indicar'} · {stop.orders} pedido{stop.orders === 1 ? '' : 's'}</Text>
+                      <Text style={styles.notificationClient}>{stop.aromas.join(' · ')}</Text>
+                    </View>
+                  </View>
+                ))}
+                {routeSegments.map((segment, index) => {
+                  const previousSegment = routeSegments[index - 1];
+                  const segmentOrigin = previousSegment?.[previousSegment.length - 1];
+                  return (
+                    <Pressable key={`route-segment-${index}`} accessibilityRole="button" style={styles.routeOpenButton} onPress={() => void openRouteSegment(segment, segmentOrigin)}>
+                      <Text style={styles.routeOpenButtonText}>{index === 0 ? 'Abrir ruta' : `Abrir tramo ${index + 1}`} · {segment.length} parada{segment.length === 1 ? '' : 's'}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </View>
+        ) : null}
         {currentRole === 'comercial' && showNotifications ? (
           <View style={[styles.notificationPanel, { right: Math.max(20, (width - 1100) / 2 + 24) }]}>
             <View style={styles.notificationHeader}>
@@ -2085,6 +2164,17 @@ const styles = StyleSheet.create({
   notificationBadge: { position: 'absolute', top: -4, right: -4, minWidth: 20, height: 20, borderRadius: 10, backgroundColor: colors.red, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
   notificationBadgeText: { color: colors.white, fontSize: 10, fontWeight: '700' },
   notificationPanel: { position: 'absolute', top: 78, right: 20, width: '90%', maxWidth: 360, height: '60%', maxHeight: 500, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.gold, borderRadius: 8, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 10 },
+  routePlannerCard: { width: '100%', maxWidth: 540, maxHeight: '82%', backgroundColor: colors.cream, borderWidth: 1, borderColor: colors.gold, borderRadius: 8, overflow: 'hidden' },
+  routePlannerHelp: { color: colors.dark, fontSize: 13, lineHeight: 19, paddingHorizontal: 16, paddingTop: 12 },
+  routePlannerCaveat: { color: colors.muted, fontSize: 11, lineHeight: 16, paddingHorizontal: 16, paddingVertical: 8 },
+  routeStopsList: { flexGrow: 0, flexShrink: 1 },
+  routeStopsContent: { paddingHorizontal: 16, paddingBottom: 16, gap: 10 },
+  routeStopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.line },
+  routeStopNumber: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.dark, color: colors.gold, textAlign: 'center', textAlignVertical: 'center', fontSize: 12, fontWeight: '700', overflow: 'hidden', paddingTop: 5 },
+  routeStopDetails: { flex: 1 },
+  routeStopName: { color: colors.dark, fontSize: 14, fontWeight: '700' },
+  routeOpenButton: { minHeight: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.gold, borderRadius: 8, paddingHorizontal: 12, marginTop: 4 },
+  routeOpenButtonText: { color: colors.dark, fontSize: 13, fontWeight: '700', textAlign: 'center' },
   notificationHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 16, paddingRight: 8, paddingVertical: 8, borderBottomWidth: 1, borderColor: colors.line },
   notificationTitle: { color: colors.dark, fontFamily: 'Georgia', fontWeight: '700', fontSize: 20 },
   notificationClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },

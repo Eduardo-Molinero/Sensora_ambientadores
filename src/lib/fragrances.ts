@@ -7,6 +7,7 @@ export interface FragranceStock {
 
 export interface FragranceOrder {
   id: string;
+  client_id: string;
   created_at: string;
   read_at: string | null;
   placement_details: string | null;
@@ -30,7 +31,7 @@ export interface FragranceOrder {
   } | null;
 }
 
-const fragranceOrderFields = 'id, created_at, read_at, placement_details, items:sensora_fragrance_order_items(fragrance_name, quantity), sensora_clients(name, company_name, contact_name, email, phone, city, status), sensora_installations(location_name, floor_number, room_number, product_name, scent, status)';
+const fragranceOrderFields = 'id, client_id, created_at, read_at, placement_details, items:sensora_fragrance_order_items(fragrance_name, quantity), sensora_clients(name, company_name, contact_name, email, phone, city, status), sensora_installations(location_name, floor_number, room_number, product_name, scent, status)';
 
 export const loadFragranceStock = async (): Promise<FragranceStock[]> => {
   if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
