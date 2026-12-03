@@ -391,7 +391,7 @@ export default function App() {
     { key: 'comerciales', label: 'Comerciales', icon: '💼' },
     { key: 'catalogo', label: 'Catálogo', icon: '📚' },
     { key: 'informes', label: 'Informes', icon: '📊' },
-    { key: 'configuracion', label: 'Configuración', icon: '⚙️' },
+    { key: 'configuracion', label: 'Gestión de clientes', icon: '👥' },
     { key: 'salir', label: 'Salir', icon: '🚪', danger: true },
   ];
 
