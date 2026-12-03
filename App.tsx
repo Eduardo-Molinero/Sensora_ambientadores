@@ -141,7 +141,7 @@ const fragranceSamples = [
   { name: 'Chupa Chups', family: 'Caramelo', icon: '🍭', note: 'Dulce, alegre y afrutado.', color: '#d76c78' },
 ];
 
-type Screen = 'landing' | 'administrador' | 'adminSolicitudes' | 'configuracion' | 'catalogo' | 'comercial' | 'cliente' | 'pedidoAroma';
+type Screen = 'landing' | 'administrador' | 'adminSolicitudes' | 'adminReposiciones' | 'configuracion' | 'catalogo' | 'comercial' | 'cliente' | 'pedidoAroma';
 type UserRole = 'administrador' | 'comercial' | 'cliente';
 const AUTH_ENABLED = true;
 
@@ -161,7 +161,7 @@ const getScreenFromLocation = (): Screen => {
 
   if (getFragranceOrderIdFromLocation()) return 'pedidoAroma';
   const rawHash = window.location.hash.replace('#', '').trim();
-  if (rawHash === 'administrador' || rawHash === 'adminSolicitudes' || rawHash === 'configuracion' || rawHash === 'catalogo' || rawHash === 'comercial' || rawHash === 'cliente') {
+  if (rawHash === 'administrador' || rawHash === 'adminSolicitudes' || rawHash === 'adminReposiciones' || rawHash === 'configuracion' || rawHash === 'catalogo' || rawHash === 'comercial' || rawHash === 'cliente') {
     return rawHash;
   }
 
@@ -451,9 +451,8 @@ export default function App() {
     }
 
     if (key === 'reponedor') {
-      navigateToScreen('cliente');
-      setActiveTab('Reposiciones');
-      setDemoNotice('Ejemplo de reposición abierto desde Más.');
+      navigateToScreen('adminReposiciones');
+      return;
     }
   };
 
@@ -528,9 +527,13 @@ export default function App() {
       return;
     }
 
-    if (item === 'Instalaciones' || item === 'Reposiciones') {
+    if (item === 'Instalaciones') {
       navigateToScreen('cliente');
-      if (item === 'Reposiciones') setDemoNotice('Vista de reposiciones de ejemplo.');
+      return;
+    }
+
+    if (item === 'Reposiciones') {
+      navigateToScreen('adminReposiciones');
     }
   };
 
@@ -1257,6 +1260,48 @@ export default function App() {
     </SafeAreaView>
   );
 
+  const renderAdminReposiciones = () => (
+    <SafeAreaView style={styles.safeAreaContent}>
+      <View style={[styles.screenWrap, styles.adminScreenWrap]}>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <View style={[styles.layoutPanel, isMobile ? styles.layoutPanelMobile : styles.layoutPanelDesktop]}>
+            <View style={styles.topHeader}>
+              <Text style={styles.brandSmall}>SENSORA</Text>
+              <Pressable style={styles.roleBadge} onPress={() => void handleLogout()}>
+                <Text style={styles.roleBadgeText}>{roleLabel}</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.dateText}>PEDIDOS DE CLIENTES</Text>
+            <Text style={styles.mainTitle}>Reposiciones</Text>
+            <Text style={styles.cardDetail}>{fragranceOrders.length} pedidos activos en la base de datos.</Text>
+            <View style={[styles.requestList, styles.adminRestockList]}>
+              {fragranceOrders.map((order) => (
+                <View key={order.id} style={styles.detailCard}>
+                  <View style={styles.cardHeader}>
+                    <Text style={styles.cardClient}>{order.sensora_clients?.company_name || order.sensora_clients?.name || 'Cliente'}</Text>
+                    <View style={styles.statusPill}><Text style={styles.statusText}>{order.read_at ? 'Leído por el comercial' : 'Nuevo pedido'}</Text></View>
+                  </View>
+                  <Text style={styles.cardDetail}>{new Date(order.created_at).toLocaleString('es-ES')} · {order.sensora_clients?.city || 'Ciudad sin indicar'}</Text>
+                  <Text style={styles.detailSection}>Aromas solicitados</Text>
+                  {order.items.map((item) => (
+                    <View key={item.fragrance_name} style={styles.miniListRow}>
+                      <Text style={styles.miniTitle}>{item.fragrance_name}</Text>
+                      <View style={styles.smallTag}><Text style={styles.smallTagText}>× {item.quantity}</Text></View>
+                    </View>
+                  ))}
+                  <Text style={styles.detailSection}>Ubicación indicada</Text>
+                  <Text style={styles.placementDetail}>{order.placement_details || 'No indicada'}</Text>
+                </View>
+              ))}
+              {fragranceOrders.length === 0 ? <Text style={styles.emptyInstallations}>No hay reposiciones solicitadas.</Text> : null}
+            </View>
+          </View>
+        </ScrollView>
+        {renderBottomNav()}
+      </View>
+    </SafeAreaView>
+  );
+
   const renderAdminSolicitudes = () => (
     <SafeAreaView style={styles.safeAreaContent}>
       <View style={[styles.screenWrap, styles.adminScreenWrap]}>
@@ -1809,12 +1854,13 @@ export default function App() {
     const clientInstallationsForView = isSupabaseConfigured && isAuthenticated
       ? savedInstallations.map((installation) => ({
         id: installation.id,
+        clientName: installationClients.find((client) => client.id === installation.client_id)?.name ?? 'Cliente',
         name: [installation.location_name, installation.room_number ? `Hab. ${installation.room_number}` : ''].filter(Boolean).join(' • '),
         type: installation.product_name,
         scent: [installation.floor_number ? `Planta ${installation.floor_number}` : '', installation.scent].filter(Boolean).join(' • '),
         status: installation.status,
       }))
-      : clientInstallations.map((installation, index) => ({ id: `demo-${index}`, ...installation, scent: installation.scent }));
+      : clientInstallations.map((installation, index) => ({ id: `demo-${index}`, ...installation, clientName: '', scent: installation.scent }));
     const requestsForView = isSupabaseConfigured && isAuthenticated
       ? clientRequestList.map((request) => ({
         id: request.id,
@@ -1839,41 +1885,43 @@ export default function App() {
               </Pressable>
             </View>
 
-            <Text style={styles.dateText}>INSTALACIONES Y SOLICITUDES</Text>
-            <Text style={styles.mainTitle}>Tus instalaciones</Text>
+            <Text style={styles.dateText}>{currentRole === 'administrador' ? 'INSTALACIONES DE CLIENTES' : 'INSTALACIONES Y SOLICITUDES'}</Text>
+            <Text style={styles.mainTitle}>{currentRole === 'administrador' ? 'Instalaciones' : 'Tus instalaciones'}</Text>
 
             {demoNotice ? <View style={styles.noticeBanner}><Text style={styles.noticeText}>{demoNotice}</Text></View> : null}
             {clientRequestError ? <Text accessibilityRole="alert" style={styles.loginError}>{clientRequestError}</Text> : null}
 
-            {currentRole === 'administrador' || activeTab === 'Instalaciones' ? (
+            {activeTab === 'Instalaciones' ? (
               <View style={styles.requestList}>
                 {clientInstallationsForView.map((installation) => (
                   <View key={installation.id} style={styles.detailCard}>
                     <View style={styles.cardHeader}>
-                      <Text style={styles.cardClient}>{installation.type}</Text>
+                      <Text style={styles.cardClient}>{currentRole === 'administrador' ? installation.clientName : installation.type}</Text>
                       <View style={styles.statusPill}>
                         <Text style={styles.statusText}>{installation.status}</Text>
                       </View>
                     </View>
                     <Text style={styles.cardTitle}>{installation.name}</Text>
                     <Text style={styles.cardDetail}>{installation.scent}</Text>
-                    <Pressable style={styles.fullButton} onPress={() => {
-                      setClientRequestDraft({
-                        installationId: installation.id,
-                        installation: installation.name,
-                        details: `Cambio de reponedor solicitado para ${installation.name}. Se propone aroma ${installation.scent.toLowerCase()} y revisión en 48 horas.`,
-                      });
-                      setActiveTab('Instalaciones');
-                      setDemoNotice('');
-                      setClientRequestError('');
-                    }}>
-                      <Text style={styles.fullButtonText}>Solicitar cambio a reponedor</Text>
-                    </Pressable>
+                    {currentRole === 'cliente' ? (
+                      <Pressable style={styles.fullButton} onPress={() => {
+                        setClientRequestDraft({
+                          installationId: installation.id,
+                          installation: installation.name,
+                          details: `Cambio de reponedor solicitado para ${installation.name}. Se propone aroma ${installation.scent.toLowerCase()} y revisión en 48 horas.`,
+                        });
+                        setActiveTab('Instalaciones');
+                        setDemoNotice('');
+                        setClientRequestError('');
+                      }}>
+                        <Text style={styles.fullButtonText}>Solicitar cambio a reponedor</Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 ))}
                 {isSupabaseConfigured && isAuthenticated && savedInstallations.length === 0 ? (
                   <View style={styles.infoCard}>
-                    <Text style={styles.cardDetail}>Todavía no hay instalaciones asignadas a tu cuenta.</Text>
+                    <Text style={styles.cardDetail}>{currentRole === 'administrador' ? 'Todavía no hay instalaciones registradas.' : 'Todavía no hay instalaciones asignadas a tu cuenta.'}</Text>
                   </View>
                 ) : null}
               </View>
@@ -1904,7 +1952,7 @@ export default function App() {
               </View>
             ) : null}
 
-            {currentRole === 'administrador' || activeTab === 'Solicitudes' ? (
+            {activeTab === 'Solicitudes' ? (
               <>
                 <Text style={styles.sectionTitle}>Solicitudes</Text>
 
@@ -2053,6 +2101,7 @@ export default function App() {
       {screen === 'landing' && (showLogin ? renderLogin() : renderLanding())}
       {screen === 'administrador' && renderAdminDashboard()}
       {screen === 'adminSolicitudes' && renderAdminSolicitudes()}
+      {screen === 'adminReposiciones' && currentRole === 'administrador' && renderAdminReposiciones()}
       {screen === 'configuracion' && currentRole === 'administrador' && isAuthenticated && <ClientAccountsSettings onBack={() => navigateToScreen('administrador')} />}
       {screen === 'catalogo' && (currentRole === 'administrador' || currentRole === 'cliente') && renderCatalog()}
       {screen === 'comercial' && (selectedFragranceOrder ? renderFragranceOrderDetail(selectedFragranceOrder) : renderCommercial())}
@@ -2248,6 +2297,7 @@ const styles = StyleSheet.create({
   metricValue: { color: colors.dark, fontSize: 28, fontWeight: '700', lineHeight: 32, fontFamily: 'Georgia' },
   metricLabel: { marginTop: 4, color: colors.dark, fontSize: 14 },
   sectionTitle: { color: colors.dark, fontSize: 20, fontWeight: '700', marginBottom: 14, fontFamily: 'Georgia' },
+  adminRestockList: { marginTop: 16 },
   clientListHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
   clientListTitle: { flex: 1, minWidth: 140, marginBottom: 0 },
   clientSearchInput: { minHeight: 42, width: 210, maxWidth: '48%', backgroundColor: colors.white, color: colors.dark, borderWidth: 1, borderColor: colors.line, borderRadius: 8, paddingHorizontal: 10, fontSize: 13 },
