@@ -1082,13 +1082,15 @@ export default function App() {
   };
 
   const renderBottomNav = () => (
-    <View style={styles.bottomNav}>
-      {bottomNavItems.map((item) => (
-        <Pressable key={item.label} onPress={() => handleBottomNavPress(item.label)} style={[styles.navItem, activeTab === item.label && styles.navItemActive]}>
-          <Text style={[styles.navIcon, activeTab === item.label && styles.navIconActive]}>{item.icon}</Text>
-          <Text style={[styles.navLabel, activeTab === item.label && styles.navLabelActive]}>{item.label}</Text>
-        </Pressable>
-      ))}
+    <View style={styles.bottomNavPosition}>
+      <View style={styles.bottomNav}>
+        {bottomNavItems.map((item) => (
+          <Pressable key={item.label} onPress={() => handleBottomNavPress(item.label)} style={[styles.navItem, activeTab === item.label && styles.navItemActive]}>
+            <Text style={[styles.navIcon, activeTab === item.label && styles.navIconActive]}>{item.icon}</Text>
+            <Text style={[styles.navLabel, activeTab === item.label && styles.navLabelActive]}>{item.label}</Text>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
 
@@ -2301,8 +2303,8 @@ const styles = StyleSheet.create({
   clientListHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
   clientListTitle: { flex: 1, minWidth: 140, marginBottom: 0 },
   clientSearchInput: { minHeight: 42, width: 210, maxWidth: '48%', backgroundColor: colors.white, color: colors.dark, borderWidth: 1, borderColor: colors.line, borderRadius: 8, paddingHorizontal: 10, fontSize: 13 },
-  clientCategoryFilters: { flexDirection: 'row', gap: 8, paddingBottom: 14 },
-  clientCategoryFilter: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 999, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
+  clientCategoryFilters: { height: 42, flexGrow: 0, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 0 },
+  clientCategoryFilter: { height: 34, minHeight: 34, alignSelf: 'center', flexShrink: 0, justifyContent: 'center', paddingHorizontal: 13, paddingVertical: 0, borderRadius: 999, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
   clientCategoryFilterActive: { backgroundColor: colors.dark, borderColor: colors.dark },
   clientCategoryFilterText: { color: colors.dark, fontSize: 11, fontWeight: '600' },
   clientCategoryFilterTextActive: { color: colors.gold },
@@ -2445,12 +2447,13 @@ const styles = StyleSheet.create({
   scentChoiceTextActive: { color: colors.white },
   deleteButton: { marginTop: 12, alignSelf: 'flex-end', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: 'rgba(215, 93, 93, 0.08)', borderWidth: 1, borderColor: colors.red },
   deleteButtonText: { color: colors.red, fontSize: 11, fontWeight: '700', letterSpacing: 1 },
-  bottomNav: { position: 'absolute', left: 20, right: 20, bottom: 18, backgroundColor: colors.dark, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 10, flexDirection: 'row', justifyContent: 'space-between', borderWidth: 1, borderColor: colors.dark, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
-  navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 12, paddingVertical: 8 },
+  bottomNavPosition: { position: 'absolute', left: 0, right: 0, bottom: 18, alignItems: 'center', paddingHorizontal: 20 },
+  bottomNav: { width: '100%', maxWidth: 1050, minHeight: 66, backgroundColor: colors.dark, borderRadius: 22, paddingVertical: 8, paddingHorizontal: 8, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.dark, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
+  navItem: { flex: 1, minWidth: 0, maxWidth: 180, height: 50, alignItems: 'center', justifyContent: 'center', borderRadius: 12, paddingVertical: 5, paddingHorizontal: 2 },
   navItemActive: { backgroundColor: 'rgba(255,255,255,0.06)' },
   navIcon: { color: colors.gold, fontSize: 18, marginBottom: 4 },
   navIconActive: { color: colors.white },
-  navLabel: { color: colors.gold, fontSize: 9, fontWeight: '600' },
+  navLabel: { maxWidth: '100%', color: colors.gold, fontSize: 9, fontWeight: '600', textAlign: 'center' },
   navLabelActive: { color: colors.white },
   moreOverlay: {
     position: 'absolute',
