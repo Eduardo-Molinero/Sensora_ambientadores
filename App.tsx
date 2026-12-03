@@ -300,9 +300,53 @@ export default function App() {
       name: client.name,
       area: client.company_name || client.city || 'Cliente',
       installs: savedInstallations.filter((installation) => installation.client_id === client.id).length,
-      nextVisit: '—',
+      nextVisit: null as string | null,
     }))
-    : commercialClients.map((client) => ({ ...client, id: '' }));
+    : commercialClients.map((client) => ({ ...client, id: '', nextVisit: client.nextVisit as string | null }));
+
+  const hasLiveDashboardData = isSupabaseConfigured && isAuthenticated;
+  const dashboardDateLabel = new Date().toLocaleDateString('es-ES', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).toUpperCase();
+  const adminMetricsForView = hasLiveDashboardData ? [
+    { icon: '👥', value: String(installationClients.length), label: 'Clientes' },
+    { icon: '📍', value: String(savedInstallations.length), label: 'Instalaciones' },
+    { icon: '🧴', value: String(fragranceOrders.length), label: 'Pedidos de aroma activos' },
+    { icon: '📨', value: String(clientRequestList.filter((request) => request.status === 'PENDIENTE').length), label: 'Solicitudes pendientes' },
+  ] : adminMetrics;
+  const adminRecentActivity = hasLiveDashboardData
+    ? [
+      ...clientRequestList.map((request) => ({
+        id: `request-${request.id}`,
+        title: request.request_type,
+        subtitle: request.sensora_clients?.company_name || request.sensora_clients?.name || 'Cliente',
+        status: request.status,
+        createdAt: request.created_at,
+      })),
+      ...fragranceOrders.map((order) => ({
+        id: `order-${order.id}`,
+        title: `Pedido: ${order.items.map((item) => item.fragrance_name).join(', ')}`,
+        subtitle: order.sensora_clients?.company_name || order.sensora_clients?.name || 'Cliente',
+        status: order.read_at ? 'LEÍDO' : 'NUEVO',
+        createdAt: order.created_at,
+      })),
+    ].sort((first, second) => second.createdAt.localeCompare(first.createdAt)).slice(0, 5)
+    : recentRequests.map((request, index) => ({ id: `demo-${index}`, ...request, createdAt: '' }));
+  const adminRequestsForView = hasLiveDashboardData
+    ? clientRequestList
+      .filter((request) => adminFilter === 'Todas' || request.status.toLowerCase() === adminFilter.toLowerCase())
+      .map((request) => ({
+        id: request.id,
+        client: (request.sensora_clients?.company_name || request.sensora_clients?.name || 'Cliente').toUpperCase(),
+        status: request.status,
+        title: request.request_type,
+        detail: `${request.sensora_installations?.location_name || (request.request_type === 'Añadir ambientador' ? 'Nueva instalación' : 'Instalación')} • ${new Date(request.created_at).toLocaleString('es-ES')}`,
+        note: request.details,
+        actions: request.status === 'PENDIENTE' ? ['Rechazar', 'Aprobar'] : request.status === 'APROBADA' ? ['Marcar como completada'] : [],
+      }))
+    : visibleRequests;
 
   const handleRequestAction = (requestId: string, action: string) => {
     if (action === 'Aprobar') {
@@ -658,7 +702,7 @@ export default function App() {
   }, [isAuthenticated, currentRole]);
 
   useEffect(() => {
-    if (!isAuthenticated || (currentRole !== 'cliente' && currentRole !== 'comercial')) {
+    if (!isAuthenticated || (currentRole !== 'cliente' && currentRole !== 'comercial' && currentRole !== 'administrador')) {
       setClientRequestList([]);
       setAssignedClientRequests([]);
       return;
@@ -669,7 +713,8 @@ export default function App() {
     void loadClientRequests().then((requests) => {
       if (!active) return;
       if (currentRole === 'cliente') setClientRequestList(requests);
-      else setAssignedClientRequests(requests);
+      else if (currentRole === 'comercial') setAssignedClientRequests(requests);
+      else setClientRequestList(requests);
     }).catch((error) => {
       if (active) setClientRequestError(error instanceof Error ? error.message : 'No se pudieron cargar las solicitudes.');
     }).finally(() => {
@@ -682,6 +727,7 @@ export default function App() {
     const requests = await loadClientRequests();
     if (currentRole === 'cliente') setClientRequestList(requests);
     if (currentRole === 'comercial') setAssignedClientRequests(requests);
+    if (currentRole === 'administrador') setClientRequestList(requests);
   };
 
   const handleClientRequestSubmit = async () => {
@@ -774,13 +820,14 @@ export default function App() {
   }, [screen, isAuthenticated]);
 
   useEffect(() => {
-    if (!isAuthenticated || currentRole !== 'comercial') return;
+    if (!isAuthenticated || (currentRole !== 'comercial' && currentRole !== 'administrador')) return;
     let active = true;
     const refresh = () => {
       void Promise.all([loadFragranceOrders(), loadClientRequests()]).then(([orders, requests]) => {
         if (active) {
           setFragranceOrders(orders);
-          setAssignedClientRequests(requests);
+          if (currentRole === 'comercial') setAssignedClientRequests(requests);
+          else setClientRequestList(requests);
           setNotificationError('');
         }
       }).catch(() => {
@@ -1145,19 +1192,21 @@ export default function App() {
           </Pressable>
         </View>
 
-        <Text style={styles.dateText}>SÁBADO, 14 DE NOVIEMBRE</Text>
+        <Text style={styles.dateText}>{dashboardDateLabel}</Text>
         <Text style={styles.mainTitle}>Buenos días</Text>
 
         {demoNotice ? <View style={styles.noticeBanner}><Text style={styles.noticeText}>{demoNotice}</Text></View> : null}
 
-        <View style={styles.featureCard}>
-          <Text style={styles.featureLabel}>PRÓXIMA REPOSICIÓN</Text>
-          <Text style={styles.featureName}>Spa y wellness</Text>
-          <Text style={styles.featureDate}>09 nov 2026 • 5 días</Text>
-        </View>
+        {!hasLiveDashboardData ? (
+          <View style={styles.featureCard}>
+            <Text style={styles.featureLabel}>PRÓXIMA REPOSICIÓN</Text>
+            <Text style={styles.featureName}>Spa y wellness</Text>
+            <Text style={styles.featureDate}>09 nov 2026 • 5 días</Text>
+          </View>
+        ) : null}
 
         <View style={styles.metricsGrid}>
-          {adminMetrics.map((item) => (
+          {adminMetricsForView.map((item) => (
             <View key={item.label} style={styles.metricCard}>
               <Text style={styles.metricIcon}>{item.icon}</Text>
               <Text style={styles.metricValue}>{item.value}</Text>
@@ -1169,8 +1218,8 @@ export default function App() {
         <Text style={styles.sectionTitle}>Solicitudes recientes</Text>
 
         <View style={styles.requestList}>
-          {recentRequests.map((request) => (
-            <Pressable key={request.title} style={styles.requestCard} onPress={() => navigateToScreen('adminSolicitudes')}>
+          {adminRecentActivity.map((request) => (
+            <Pressable key={request.id} style={styles.requestCard} onPress={() => navigateToScreen('adminSolicitudes')}>
               <View style={styles.requestTextWrap}>
                 <Text style={styles.requestTitle}>{request.title}</Text>
                 <Text style={styles.requestSubtitle}>{request.subtitle}</Text>
@@ -1180,6 +1229,7 @@ export default function App() {
               </View>
             </Pressable>
           ))}
+          {hasLiveDashboardData && adminRecentActivity.length === 0 ? <Text style={styles.emptyInstallations}>Todavía no hay solicitudes ni pedidos.</Text> : null}
         </View>
 
           </View>
@@ -1216,11 +1266,21 @@ export default function App() {
         </View>
 
         {demoNotice ? <View style={styles.noticeBanner}><Text style={styles.noticeText}>{demoNotice}</Text></View> : null}
+        {hasLiveDashboardData && clientRequestError ? <Text style={styles.loginError}>{clientRequestError}</Text> : null}
+        {hasLiveDashboardData && loadingClientRequests ? <Text style={styles.emptyInstallations}>Cargando solicitudes…</Text> : null}
 
         <View style={styles.requestListDetail}>
-          {visibleRequests.map((request) => {
-            const currentStatus = requestStatus[request.id] ?? request.status;
+          {adminRequestsForView.map((request) => {
+            const currentStatus = hasLiveDashboardData ? request.status : requestStatus[request.id] ?? request.status;
             const isSingleAction = request.actions.length === 1;
+            const handleAction = (action: string) => {
+              if (!hasLiveDashboardData) {
+                handleRequestAction(request.id, action);
+                return;
+              }
+              const status: ClientRequestStatus | null = action === 'Aprobar' ? 'APROBADA' : action === 'Rechazar' ? 'RECHAZADA' : action === 'Marcar como completada' ? 'COMPLETADA' : null;
+              if (status) void handleAssignedRequestStatus(request.id, status);
+            };
 
             return (
               <View key={request.id} style={styles.detailCard}>
@@ -1236,15 +1296,15 @@ export default function App() {
                 {request.note ? <Text style={styles.cardNote}>{request.note}</Text> : null}
 
                 {isSingleAction ? (
-                  <Pressable style={styles.fullButton} onPress={() => handleRequestAction(request.id, request.actions[0])}>
+                  <Pressable style={styles.fullButton} onPress={() => handleAction(request.actions[0])}>
                     <Text style={styles.fullButtonText}>{request.actions[0]}</Text>
                   </Pressable>
                 ) : (
                   <View style={styles.buttonRow}>
-                    <Pressable style={styles.secondaryButton} onPress={() => handleRequestAction(request.id, request.actions[0])}>
+                    <Pressable style={styles.secondaryButton} onPress={() => handleAction(request.actions[0])}>
                       <Text style={styles.secondaryButtonText}>{request.actions[0]}</Text>
                     </Pressable>
-                    <Pressable style={styles.primaryButton} onPress={() => handleRequestAction(request.id, request.actions[1])}>
+                    <Pressable style={styles.primaryButton} onPress={() => handleAction(request.actions[1])}>
                       <Text style={styles.primaryButtonText}>{request.actions[1]}</Text>
                     </Pressable>
                   </View>
@@ -1252,6 +1312,7 @@ export default function App() {
               </View>
             );
           })}
+          {hasLiveDashboardData && !loadingClientRequests && !clientRequestError && adminRequestsForView.length === 0 ? <Text style={styles.emptyInstallations}>No hay solicitudes para este filtro.</Text> : null}
         </View>
 
           </View>
@@ -1363,31 +1424,29 @@ export default function App() {
             <View style={styles.metricsGrid}>
               <View style={styles.metricCard}>
                 <Text style={styles.metricIcon}>👥</Text>
-                <Text style={styles.metricValue}>24</Text>
+                <Text style={styles.metricValue}>{hasLiveDashboardData ? installationClients.length : 24}</Text>
                 <Text style={styles.metricLabel}>Clientes</Text>
               </View>
               <View style={styles.metricCard}>
                 <Text style={styles.metricIcon}>📍</Text>
-                <Text style={styles.metricValue}>38</Text>
+                <Text style={styles.metricValue}>{hasLiveDashboardData ? savedInstallations.length : 38}</Text>
                 <Text style={styles.metricLabel}>Instalaciones</Text>
               </View>
             </View>
 
             {currentRole === 'administrador' || activeTab === 'Clientes' ? (
               <>
-                <Text style={styles.sectionTitle}>Clientes activos</Text>
+                <Text style={styles.sectionTitle}>{hasLiveDashboardData ? 'Clientes asignados' : 'Clientes activos'}</Text>
 
                 <View style={styles.requestList}>
                   {commercialClientCards.map((client) => (
                     <View key={client.name} style={styles.detailCard}>
                       <View style={styles.cardHeader}>
-                        <Text style={styles.cardClient}>{client.area}</Text>
-                        <View style={styles.statusPill}>
-                          <Text style={styles.statusText}>{client.nextVisit}</Text>
-                        </View>
+                          <Text style={styles.cardClient}>{client.area}</Text>
+                          {client.nextVisit ? <View style={styles.statusPill}><Text style={styles.statusText}>{client.nextVisit}</Text></View> : null}
                       </View>
                       <Text style={styles.cardTitle}>{client.name}</Text>
-                      <Text style={styles.cardDetail}>{client.installs} instalaciones activas</Text>
+                        <Text style={styles.cardDetail}>{client.installs} instalaciones</Text>
                       <Pressable style={styles.fullButton} onPress={() => {
                         setSelectedCommercialClient(client.name);
                         setSelectedCommercialClientId(client.id);
