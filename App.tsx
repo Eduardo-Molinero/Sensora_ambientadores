@@ -205,6 +205,8 @@ export default function App() {
   const [demoNotice, setDemoNotice] = useState('');
   const [selectedCommercialClient, setSelectedCommercialClient] = useState<string | null>(null);
   const [selectedCommercialClientId, setSelectedCommercialClientId] = useState('');
+  const [clientSearchTerm, setClientSearchTerm] = useState('');
+  const [clientPage, setClientPage] = useState(0);
   const [installationClients, setInstallationClients] = useState<InstallationClient[]>([]);
   const [commercialAccounts, setCommercialAccounts] = useState<CommercialAccount[]>([]);
   const [savedInstallations, setSavedInstallations] = useState<InstallationRecord[]>([]);
@@ -305,6 +307,11 @@ export default function App() {
       nextVisit: null as string | null,
     }))
     : commercialClients.map((client) => ({ ...client, id: '', nextVisit: client.nextVisit as string | null }));
+  const matchingCommercialClients = commercialClientCards.filter((client) =>
+    `${client.name} ${client.area}`.toLowerCase().includes(clientSearchTerm.trim().toLowerCase()));
+  const clientPageSize = 2;
+  const clientPageCount = Math.max(1, Math.ceil(matchingCommercialClients.length / clientPageSize));
+  const visibleCommercialClients = matchingCommercialClients.slice(clientPage * clientPageSize, (clientPage + 1) * clientPageSize);
   const commercialAssignmentGroups = commercialAccounts.map((commercial) => ({
     ...commercial,
     clients: installationClients.filter((client) => client.commercial_user_id === commercial.user_id),
@@ -1444,10 +1451,21 @@ export default function App() {
 
             {activeTab === 'Clientes' ? (
               <>
-                <Text style={styles.sectionTitle}>{hasLiveDashboardData ? 'Clientes asignados' : 'Clientes activos'}</Text>
+                <View style={styles.clientListHeader}>
+                  <Text style={[styles.sectionTitle, styles.clientListTitle]}>{hasLiveDashboardData ? 'Clientes asignados' : 'Clientes activos'}</Text>
+                  <TextInput
+                    accessibilityLabel="Buscar clientes"
+                    style={styles.clientSearchInput}
+                    value={clientSearchTerm}
+                    onChangeText={(value) => { setClientSearchTerm(value); setClientPage(0); }}
+                    placeholder="Buscar cliente"
+                    placeholderTextColor={colors.muted}
+                    autoCapitalize="none"
+                  />
+                </View>
 
                 <View style={styles.requestList}>
-                  {commercialClientCards.map((client) => (
+                  {visibleCommercialClients.map((client) => (
                     <View key={client.name} style={styles.detailCard}>
                       <View style={styles.cardHeader}>
                           <Text style={styles.cardClient}>{client.area}</Text>
@@ -1466,6 +1484,18 @@ export default function App() {
                     </View>
                   ))}
                 </View>
+                {matchingCommercialClients.length === 0 ? <Text style={styles.emptyInstallations}>No hay clientes que coincidan con la búsqueda.</Text> : null}
+                {matchingCommercialClients.length > clientPageSize ? (
+                  <View style={styles.clientPagination}>
+                    <Pressable accessibilityRole="button" disabled={clientPage === 0} style={[styles.pageButton, clientPage === 0 && styles.loginButtonDisabled]} onPress={() => setClientPage((page) => Math.max(0, page - 1))}>
+                      <Text style={styles.pageButtonText}>Anterior</Text>
+                    </Pressable>
+                    <Text style={styles.clientPageLabel}>{clientPage * clientPageSize + 1}–{Math.min((clientPage + 1) * clientPageSize, matchingCommercialClients.length)} de {matchingCommercialClients.length}</Text>
+                    <Pressable accessibilityRole="button" disabled={clientPage >= clientPageCount - 1} style={[styles.pageButton, clientPage >= clientPageCount - 1 && styles.loginButtonDisabled]} onPress={() => setClientPage((page) => Math.min(clientPageCount - 1, page + 1))}>
+                      <Text style={styles.pageButtonText}>Siguiente</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
                 {isSupabaseConfigured && commercialClientCards.length === 0 ? (
                   <View style={styles.infoCard}>
                     <Text style={styles.cardDetail}>No hay clientes asignados a esta cuenta comercial.</Text>
@@ -2202,6 +2232,13 @@ const styles = StyleSheet.create({
   metricValue: { color: colors.dark, fontSize: 28, fontWeight: '700', lineHeight: 32, fontFamily: 'Georgia' },
   metricLabel: { marginTop: 4, color: colors.dark, fontSize: 14 },
   sectionTitle: { color: colors.dark, fontSize: 20, fontWeight: '700', marginBottom: 14, fontFamily: 'Georgia' },
+  clientListHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  clientListTitle: { flex: 1, minWidth: 140, marginBottom: 0 },
+  clientSearchInput: { minHeight: 42, width: 210, maxWidth: '48%', backgroundColor: colors.white, color: colors.dark, borderWidth: 1, borderColor: colors.line, borderRadius: 8, paddingHorizontal: 10, fontSize: 13 },
+  clientPagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 14 },
+  pageButton: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card },
+  pageButtonText: { color: colors.dark, fontSize: 12, fontWeight: '700' },
+  clientPageLabel: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   requestList: { gap: 12 },
   requestCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: 18, paddingHorizontal: 18, paddingVertical: 16 },
   requestTextWrap: { flex: 1, paddingRight: 12 },
