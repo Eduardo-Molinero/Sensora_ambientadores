@@ -841,11 +841,11 @@ export default function App() {
     void loadFragranceStock().then((stock) => {
       if (!active) return;
       setFragranceStock(stock);
-      setStockDrafts(Object.fromEntries(stock.map((item) => [item.name, String(item.quantity)])));
+      setStockDrafts({});
     }).catch((error) => {
       if (active) setFragranceMessage(error instanceof Error ? error.message : 'No se pudo consultar el stock.');
     });
-    return () => { active = false; };
+    return () => { active = false; setStockDrafts({}); };
   }, [screen, isAuthenticated]);
 
   useEffect(() => {
@@ -918,7 +918,7 @@ export default function App() {
   };
 
   const handleStockSave = async (name: string) => {
-    const draft = stockDrafts[name]?.trim() ?? '';
+    const draft = stockDrafts[name]?.trim() ?? '0';
     const quantity = Number(draft);
     if (!/^\d+$/.test(draft) || !Number.isSafeInteger(quantity) || quantity > 2147483647) {
       setFragranceMessage('Introduce una cantidad entera válida.');
@@ -928,8 +928,17 @@ export default function App() {
     setFragranceMessage('');
     try {
       await updateFragranceStock(name, quantity);
-      setFragranceStock(await loadFragranceStock());
+      setStockDrafts((drafts) => {
+        const nextDrafts = { ...drafts };
+        delete nextDrafts[name];
+        return nextDrafts;
+      });
       setFragranceMessage(`Stock de ${name} actualizado.`);
+      try {
+        setFragranceStock(await loadFragranceStock());
+      } catch {
+        setFragranceMessage(`Stock de ${name} guardado. No se pudo actualizar el stock mostrado.`);
+      }
     } catch (error) {
       setFragranceMessage(error instanceof Error ? error.message : 'No se pudo actualizar el stock.');
     } finally {
@@ -1410,6 +1419,7 @@ export default function App() {
             <Text style={styles.dateText}>COLECCIÓN OLFATIVA</Text>
             <Text style={styles.mainTitle}>Catálogo de aromas</Text>
             <Text style={styles.catalogIntro}>Muestras disponibles para ambientar cada espacio.</Text>
+            {currentRole === 'administrador' && isAuthenticated ? <Text style={styles.stockLabel}>Al guardar, el valor introducido sustituye el stock total.</Text> : null}
             {fragranceMessage ? <View style={styles.noticeBanner}><Text style={styles.noticeText}>{fragranceMessage}</Text></View> : null}
 
             <View style={styles.scentGrid}>
@@ -1442,8 +1452,8 @@ export default function App() {
                           </View>
                         ) : currentRole === 'administrador' ? (
                           <View style={styles.stockControls}>
-                            <TextInput accessibilityLabel={`Stock de ${sample.name}`} style={styles.stockInput} keyboardType="number-pad" value={stockDrafts[sample.name] ?? ''} onChangeText={(value) => setStockDrafts((drafts) => ({ ...drafts, [sample.name]: value }))} />
-                            <Pressable accessibilityRole="button" accessibilityLabel={`Guardar stock de ${sample.name}`} disabled={!!savingFragrance} style={[styles.stockSave, !!savingFragrance && styles.loginButtonDisabled]} onPress={() => void handleStockSave(sample.name)}>
+                            <TextInput accessibilityLabel={`Stock de ${sample.name}`} style={styles.stockInput} keyboardType="number-pad" value={stockDrafts[sample.name] ?? '0'} onChangeText={(value) => setStockDrafts((drafts) => ({ ...drafts, [sample.name]: value }))} />
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Guardar stock de ${sample.name}`} disabled={!!savingFragrance || stockDrafts[sample.name] === undefined} style={[styles.stockSave, (!!savingFragrance || stockDrafts[sample.name] === undefined) && styles.loginButtonDisabled]} onPress={() => void handleStockSave(sample.name)}>
                               <Text style={styles.fragranceButtonText}>Guardar</Text>
                             </Pressable>
                           </View>
