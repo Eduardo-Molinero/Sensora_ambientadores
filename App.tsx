@@ -286,7 +286,7 @@ export default function App() {
       { label: 'Más', icon: '☰' },
     ]
     : currentRole === 'comercial'
-      ? [{ label: 'Clientes', icon: '👥' }, { label: 'Instalaciones', icon: '📍' }, { label: 'Ruta', icon: '🚗' }, { label: 'Salir', icon: '🚪' }]
+      ? [{ label: 'Clientes', icon: '👥' }, { label: 'Instalaciones', icon: '📍' }, { label: 'Ruta', icon: '🚗' }, { label: 'Cuenta', icon: '👤' }, { label: 'Salir', icon: '🚪' }]
       : [{ label: 'Instalaciones', icon: '📍' }, { label: 'Solicitudes', icon: '📨' }, { label: 'Aromas', icon: '🌿' }, { label: 'Cuenta', icon: '👤' }, { label: 'Salir', icon: '🚪' }];
   const signedInClientName = currentRole === 'cliente' && isAuthenticated ? installationClients[0]?.name : '';
   const roleLabel = (signedInClientName || currentRole).toUpperCase();
@@ -480,19 +480,23 @@ export default function App() {
   };
 
   const handleBottomNavPress = (item: string) => {
-    setSelectedFragranceOrder(null);
     if (item === 'Salir' && currentRole !== 'administrador') {
       void handleLogout();
       return;
     }
 
-    if (currentRole === 'cliente' && item === 'Cuenta') {
+    if ((currentRole === 'cliente' || currentRole === 'comercial') && item === 'Cuenta') {
+      if (!isAuthenticated) {
+        setDemoNotice('Inicia sesión con una cuenta para cambiar tu contraseña.');
+        return;
+      }
       setAccountPasswordError('');
       setAccountPasswordNotice('');
       setShowAccountSecurity(true);
       return;
     }
 
+    setSelectedFragranceOrder(null);
     if (currentRole === 'comercial' && item === 'Ruta') {
       setActiveTab('Ruta');
       setRouteError('');
@@ -577,6 +581,11 @@ export default function App() {
   const handleLogout = async () => {
     setShowMoreMenu(false);
     setShowAccountSecurity(false);
+    setCurrentAccountPassword('');
+    setNewAccountPassword('');
+    setConfirmAccountPassword('');
+    setAccountPasswordError('');
+    setAccountPasswordNotice('');
     setShowNotifications(false);
     setSelectedFragranceOrder(null);
     setInstallationClients([]);
@@ -604,7 +613,6 @@ export default function App() {
     setConfirmAccountPassword('');
     setAccountPasswordError('');
     setAccountPasswordNotice('');
-    setActiveTab('Instalaciones');
   };
 
   const handleChangeAccountPassword = async () => {
@@ -2201,7 +2209,7 @@ export default function App() {
           </View>
         </View>
       ) : null}
-      {currentRole === 'cliente' && showAccountSecurity ? (
+      {(currentRole === 'cliente' || currentRole === 'comercial') && isAuthenticated && showAccountSecurity ? (
         <View style={styles.moreOverlay}>
           <View style={styles.accountSecurityCard}>
             <View style={styles.notificationHeader}>
