@@ -25,7 +25,7 @@ import {
   markFragranceOrdersRead,
   deleteFragranceOrder,
   orderFragrances,
-  updateFragranceStock,
+  addFragranceStock,
   type FragranceOrder,
   type FragranceStock,
 } from './src/lib/fragrances';
@@ -244,6 +244,7 @@ export default function App() {
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
   const [fragranceMessage, setFragranceMessage] = useState('');
   const [savingFragrance, setSavingFragrance] = useState('');
+  const stockSaveBusy = useRef(false);
   const [fragranceOrders, setFragranceOrders] = useState<FragranceOrder[]>([]);
   const [notificationError, setNotificationError] = useState('');
   const [orderActionBusy, setOrderActionBusy] = useState('');
@@ -918,30 +919,33 @@ export default function App() {
   };
 
   const handleStockSave = async (name: string) => {
+    if (stockSaveBusy.current) return;
     const draft = stockDrafts[name]?.trim() ?? '0';
     const quantity = Number(draft);
-    if (!/^\d+$/.test(draft) || !Number.isSafeInteger(quantity) || quantity > 2147483647) {
-      setFragranceMessage('Introduce una cantidad entera válida.');
+    if (!/^\d+$/.test(draft) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 2147483647) {
+      setFragranceMessage('Introduce una cantidad entera mayor que cero.');
       return;
     }
+    stockSaveBusy.current = true;
     setSavingFragrance(name);
     setFragranceMessage('');
     try {
-      await updateFragranceStock(name, quantity);
+      await addFragranceStock(name, quantity);
       setStockDrafts((drafts) => {
         const nextDrafts = { ...drafts };
         delete nextDrafts[name];
         return nextDrafts;
       });
-      setFragranceMessage(`Stock de ${name} actualizado.`);
+      setFragranceMessage(`${quantity} unidad${quantity === 1 ? '' : 'es'} de ${name} añadida${quantity === 1 ? '' : 's'} al stock.`);
       try {
         setFragranceStock(await loadFragranceStock());
       } catch {
-        setFragranceMessage(`Stock de ${name} guardado. No se pudo actualizar el stock mostrado.`);
+        setFragranceMessage(`Unidades de ${name} añadidas. No se pudo actualizar el stock mostrado.`);
       }
     } catch (error) {
-      setFragranceMessage(error instanceof Error ? error.message : 'No se pudo actualizar el stock.');
+      setFragranceMessage(error instanceof Error ? error.message : 'No se pudieron añadir unidades al stock.');
     } finally {
+      stockSaveBusy.current = false;
       setSavingFragrance('');
     }
   };
@@ -1419,7 +1423,7 @@ export default function App() {
             <Text style={styles.dateText}>COLECCIÓN OLFATIVA</Text>
             <Text style={styles.mainTitle}>Catálogo de aromas</Text>
             <Text style={styles.catalogIntro}>Muestras disponibles para ambientar cada espacio.</Text>
-            {currentRole === 'administrador' && isAuthenticated ? <Text style={styles.stockLabel}>Al guardar, el valor introducido sustituye el stock total.</Text> : null}
+            {currentRole === 'administrador' && isAuthenticated ? <Text style={styles.stockLabel}>Las unidades introducidas se suman al stock actual.</Text> : null}
             {fragranceMessage ? <View style={styles.noticeBanner}><Text style={styles.noticeText}>{fragranceMessage}</Text></View> : null}
 
             <View style={styles.scentGrid}>
@@ -1454,7 +1458,7 @@ export default function App() {
                           <View style={styles.stockControls}>
                             <TextInput accessibilityLabel={`Stock de ${sample.name}`} style={styles.stockInput} keyboardType="number-pad" value={stockDrafts[sample.name] ?? '0'} onChangeText={(value) => setStockDrafts((drafts) => ({ ...drafts, [sample.name]: value }))} />
                             <Pressable accessibilityRole="button" accessibilityLabel={`Guardar stock de ${sample.name}`} disabled={!!savingFragrance || stockDrafts[sample.name] === undefined} style={[styles.stockSave, (!!savingFragrance || stockDrafts[sample.name] === undefined) && styles.loginButtonDisabled]} onPress={() => void handleStockSave(sample.name)}>
-                              <Text style={styles.fragranceButtonText}>Guardar</Text>
+                              <Text style={styles.fragranceButtonText}>Añadir</Text>
                             </Pressable>
                           </View>
                         ) : null}

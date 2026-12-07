@@ -44,6 +44,8 @@ Ejecuta las migraciones de pedidos `003`, `004`, `005` y `006` en orden en el SQ
 
 Ejecuta también `supabase/migrations/20261203_011_fragrance_order_batches.sql` después de la migración 010. El catálogo del cliente permite acumular varios aromas y cantidades disponibles en una cesta; al confirmar, la base de datos reserva todas las unidades de manera atómica y crea un único pedido con varias líneas, por lo que el comercial recibe una sola notificación con el detalle completo. Los pedidos individuales anteriores se conservan como pedidos de una línea. Cada pedido requiere una indicación de dónde colocar los aromas y un comercial asignado. Las notificaciones se actualizan en el panel comercial mientras la aplicación está abierta; no son notificaciones push del dispositivo.
 
+Ejecuta `supabase/migrations/20261207_012_add_fragrance_stock.sql` para que el administrador añada unidades al stock actual desde el catálogo. La función valida el rol y suma las unidades de forma atómica; el campo de entrada vuelve a cero después de cada operación.
+
 ## Gestión de accesos de clientes
 
 Ejecuta `supabase/migrations/20261125_007_admin_client_accounts.sql` y despliega la función `supabase/functions/manage-client-users` en el mismo proyecto. La función usa la clave de servicio proporcionada al entorno de Supabase y verifica la sesión y el rol de administrador en cada solicitud. Nunca incluyas esa clave en la aplicación web ni en variables `EXPO_PUBLIC_*`.

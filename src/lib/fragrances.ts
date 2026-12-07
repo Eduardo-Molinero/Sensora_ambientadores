@@ -40,11 +40,17 @@ export const loadFragranceStock = async (): Promise<FragranceStock[]> => {
   return data ?? [];
 };
 
-export const updateFragranceStock = async (name: string, quantity: number): Promise<void> => {
+export const addFragranceStock = async (name: string, quantity: number): Promise<void> => {
   if (!supabase) throw new Error('La conexión con Supabase no está configurada.');
-  const { data, error } = await supabase.from('sensora_fragrance_stock')
-    .update({ quantity }).eq('name', name).select('name').single();
-  if (error || !data) throw new Error('No se pudo actualizar el stock.');
+  const { error } = await supabase.rpc('sensora_add_fragrance_stock', {
+    requested_name: name,
+    requested_quantity: quantity,
+  });
+  if (error) {
+    if (error.message.includes('límite')) throw new Error('La cantidad supera el límite de stock permitido.');
+    if (error.message.includes('no existe')) throw new Error('Este aroma no está registrado en el stock.');
+    throw new Error('No se pudieron añadir las unidades al stock.');
+  }
 };
 
 export const orderFragrances = async (
